@@ -4296,6 +4296,38 @@
   "bc5b3e98befaf0e5": ["Środowisko ", ["environmentId"], " jest offline."],
   "a73d2c3ed489108b": ["Środowisko ", ["environmentId"], " jest zablokowane."],
   "c1600e511e771dce": ["Środowisko ", ["environmentId"], " nie jest połączone."],
+  "0a06236bac049fa9": "Wkrótce uruchomi się ponownie",
+  "0f33004ab0a58557": [
+    [
+      "threads",
+      "plural",
+      { "few": ["Uruchomi się ponownie, gdy ", ["threads"], " wątki się zakończą"], "many": ["Uruchomi się ponownie, gdy ", ["threads"], " wątków się zakończy"], "one": ["Uruchomi się ponownie, gdy ", ["threads"], " wątek się zakończy"], "other": ["Uruchomi się ponownie, gdy ", ["threads"], " wątków się zakończy"] }
+    ]
+  ],
+  "a9b81d2414211613": [
+    [
+      "threads",
+      "plural",
+      {
+        "few": ["Uruchomi się ponownie, gdy ", ["threads"], " wątki otrzymają twoją odpowiedź i się zakończą"],
+        "many": ["Uruchomi się ponownie, gdy ", ["threads"], " wątków otrzyma twoją odpowiedź i się zakończy"],
+        "one": ["Uruchomi się ponownie, gdy ", ["threads"], " wątek otrzyma twoją odpowiedź i się zakończy"],
+        "other": ["Uruchomi się ponownie, gdy ", ["threads"], " wątków otrzyma twoją odpowiedź i się zakończy"]
+      }
+    ]
+  ],
+  "f94eab40817c451f": [
+    [
+      "needsInput",
+      "plural",
+      {
+        "few": ["Uruchomi się ponownie po zakończeniu wątków (", ["threads"], "). ", ["needsInput"], " czekają na twoją odpowiedź."],
+        "many": ["Uruchomi się ponownie po zakończeniu wątków (", ["threads"], "). ", ["needsInput"], " czeka na twoją odpowiedź."],
+        "one": ["Uruchomi się ponownie po zakończeniu wątków (", ["threads"], "). ", ["needsInput"], " czeka na twoją odpowiedź."],
+        "other": ["Uruchomi się ponownie po zakończeniu wątków (", ["threads"], "). ", ["needsInput"], " czeka na twoją odpowiedź."]
+      }
+    ]
+  ],
   "90164b8a5bf68c9f": ["Nie udało się potwierdzić, że serwer wznowił działanie na t3@", ["version"], ". Połącz się ponownie, aby sprawdzić wynik aktualizacji."],
   "0c081aa150cccda2": ["Aktualizacja t3@", ["version"], " zakończyła się, zanim serwer przyjął ponowne uruchomienie."],
   "a21dc78925a16ea3": "Aplikacja desktopowa wznowiła działanie bez zainstalowania przygotowanej aktualizacji.",
