@@ -1,0 +1,77 @@
+{
+  "id": "assignment-0my3g8q9h-yq2r",
+  "intentId": "intent-0my36y15s-0kax",
+  "intentRevision": 1,
+  "roleTask": "Worker.implementation",
+  "role": {
+    "name": "optimizer of GitHub reads",
+    "kind": "writer"
+  },
+  "slug": "shorten-what-the-user-waits-for-when-t3",
+  "objective": "Shorten what the user waits for when T3 Code reads a pull request from GitHub, and stop the reads that repeat for nothing. Your earlier findings: when a workflow run waits for approval, getPullRequestChecks returns null, so each checks poll wastes a query of about 600 ms and then reads the full detail (18 of 18 in the trace); listWorkflowRunsRequiringApproval reads runs (about 400 ms) and then branch heads (about 380 ms) one after the other; a pull request view takes a median of 1.5 s for its detail and 2.2 s for its checks. Go through the other forges' packages for the same patterns, and list each with its cost or say that it could not be measured.",
+  "state": "Running",
+  "scope": [],
+  "constraints": [
+    "tem muita tool call demorando / mas o hillclimb é pra cobrir tudo / em cada parte do projeto / inclusive requests para servidores na internet e tals e tudo / separe os prs corretamente",
+    "Never write to the user's real T3 Code data folder, never start a server on it, and never stop or restart the running T3 Code. Tests and measurements use their own data",
+    "Real data holds conversations, paths and personal data. Only numbers and generic descriptions go into code, tests, commits and reports",
+    "A sum by span name mostly shows subscriptions that stay open; separate those from real work, and separate a command's own time from what T3 Code adds",
+    "Never end a process found by name or pattern, only one you started, by its recorded id",
+    "Never start a nested desktop compositor: it can end the user's session",
+    "Nada de sudo, driver ou ajuste do sistema",
+    "Run no repository-wide test suite; run the tests of what changed and `vp run check <paths>`, one at a time and at low priority, because the user works on this machine",
+    "No database migration and no change that stops the official build of the same version from opening the database",
+    "Rate limits, sign-in and token security stay at least as strict as today, telemetry keeps its opt-out, and nothing is sent to a service that does not receive it today"
+  ],
+  "criteria": [
+    {
+      "text": "Opening a pull request view and polling its checks are measured against a local stand-in with realistic delay, and take clearly less time and fewer requests, with the same result shown, waiting approvals included",
+      "blocking": true,
+      "dimension": "behavior"
+    },
+    {
+      "text": "Every kept change has a before and after measurement of the same workload under the same conditions, repeated enough to tell the gain from noise. A change whose gain cannot be told from noise is undone and listed as tried",
+      "blocking": true,
+      "dimension": "behavior"
+    },
+    {
+      "text": "No behavior the user sees is lost: nothing dropped, delayed noticeably or shown stale, and recovery after a crash or restart keeps working. The existing tests of every changed part pass, and new tests cover only breaks nothing else would notice (docs/internals/15_testing.md)",
+      "blocking": true,
+      "dimension": "regressions"
+    },
+    {
+      "text": "Each improvement is its own small diff that applies on its own or names the one it needs, sits beside existing code instead of reshaping it, and could be offered to the original project as one bug fix. Check open and merged upstream pull requests for the same problem first and name any found, because helping an existing one is preferred",
+      "blocking": true,
+      "dimension": "scope"
+    },
+    {
+      "text": "The report ranks what was measured, what was improved, what was tried without gain and what is left with its expected size, and says which one or two improvements a strict maintainer would most likely accept as a fix",
+      "blocking": true,
+      "dimension": "behavior"
+    }
+  ],
+  "evidence": [
+    "Method and numbers before and after for each kept change",
+    "Commands run with their results",
+    "Diff size of each improvement in files and lines"
+  ],
+  "ownershipPaths": [
+    "packages",
+    "apps/server/src/sourceControl",
+    "apps/server/src/pullRequests"
+  ],
+  "dependencies": [],
+  "independentFrom": [],
+  "followUpOf": "assignment-0my3bujid-9owa",
+  "serves": [
+    "c1",
+    "c2"
+  ],
+  "specialist": {
+    "model": "opus",
+    "effort": "low",
+    "dispatchedTier": "default",
+    "startedAt": "2026-12-25T20:34:49.205Z"
+  },
+  "createdAt": "2026-12-25T20:34:49.205Z"
+}
