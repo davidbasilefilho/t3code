@@ -59,7 +59,13 @@
       "Trace data holds private content: only numbers and generic descriptions leave the machine",
       "Upstream limits: bug fixes only, one problem per PR, at most 3 open PRs, help an existing PR before opening another",
       "The fork's main stays an exact copy of the original; changes live in mine/* and are composed into patched/<channel>"
-    ]
+    ],
+    "baseline": {
+      "summary": "Official nightly 6787, 5 runs each: server start 2,627 ms; first word in place 897 ms, in a new worktree 1,438 ms. Git with packed refs (150 calls): listRefs 3.2 to 5.0 ms, review diff preview 14.3 to 19.6 ms. T3 Code's MCP server answers in 12.6 ms (median); most of the time shown for a T3 tool call is spent waiting behind another call of the same message (806 of 1,146 s analysed). Memory and interface not measured yet.",
+      "evidence": "server comparison round 2 and git benchmark of PR 65768",
+      "revision": 1,
+      "at": "2026-12-25T18:26:19.403Z"
+    }
   },
   "createdAt": "2026-12-25T16:14:33.568Z"
 }
