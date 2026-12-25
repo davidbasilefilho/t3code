@@ -1,0 +1,93 @@
+{
+  "id": "assignment-0my39uzq9-op3t",
+  "intentId": "intent-0my36y15s-0kax",
+  "intentRevision": 1,
+  "roleTask": "Worker.implementation",
+  "role": {
+    "name": "implementer",
+    "kind": "writer",
+    "focus": "the careful restart"
+  },
+  "slug": "on-top-of-upstream-pr-63524-already-the",
+  "objective": "On top of upstream PR 63524 (already the base of this branch: an update waits until a restart would cut nothing off), make a restart possible while several Claude sessions work all day, losing no running command. While a careful restart is pending, each Claude session may finish the tool calls it is already running, but its next tool call is held before it starts. When no tool call runs anywhere, the server is ready to stop, and the existing 'Continue threads after restarts' recovery resumes each session, which then makes the held call itself. The user runs a personal fork with no update feed, installed by a script outside this repository, so the script must be able to ask the running server for this and learn when it is ready. The user asked for the option's costs to be kept low: a long wait, lost work, unavailable tools and a large patch that is hard to keep in step with the original.",
+  "state": "Running",
+  "scope": [],
+  "constraints": [
+    "Never write to the user's real T3 Code data folder, never start a server on it, and never stop or restart the running T3 Code. Tests use their own data",
+    "Never end a process found by name or pattern, only one you started, by its recorded id",
+    "Never start a nested desktop compositor: it can end the user's session",
+    "Nada de sudo, driver ou ajuste do sistema",
+    "Files outside this repository, such as the fork's install script, are not yours; report the command line it should call",
+    "Run no repository-wide test suite; run the tests of what changed and `vp run check <paths>`, one at a time and at low priority, because the user works on this machine"
+  ],
+  "criteria": [
+    {
+      "text": "While a careful restart is pending, a Claude tool call that is running finishes, and a new tool call in any Claude session, subagents included, does not start. Proven by a test that drives the Claude adapter with its existing fakes",
+      "blocking": true,
+      "dimension": "behavior"
+    },
+    {
+      "text": "A session cut while its tool call is held is continued after the restart by the existing recovery, and the held call is never reported to the model as refused or failed by the user, nor run twice",
+      "blocking": true,
+      "dimension": "behavior"
+    },
+    {
+      "text": "Cancelling the pending restart, or the requester going away, lets every held call start at once. No held call can stay held forever, whatever timeout the Claude CLI applies to a hook",
+      "blocking": true,
+      "dimension": "behavior"
+    },
+    {
+      "text": "A command available from the t3 CLI asks the running local server for a careful restart, prints what it still waits for, exits 0 once the server is ready to be stopped and keeps the hold until the server stops or the command ends. It works for the server inside the desktop app and uses the authentication the other local CLI commands use",
+      "blocking": true,
+      "dimension": "behavior"
+    },
+    {
+      "text": "Threads waiting for the user's answer, and background commands or subagents that would be lost, are named in the output, and an option sets how long to wait for them before the command reports ready anyway or gives up; choose and document the safe default",
+      "blocking": true,
+      "dimension": "behavior"
+    },
+    {
+      "text": "With no restart pending, tool calls behave as before in every permission mode, and the added time per tool call is measured and reported with the method",
+      "blocking": true,
+      "dimension": "regressions"
+    },
+    {
+      "text": "The existing tests of every changed part pass, and new tests cover only breaks nothing else would notice, following docs/internals/15_testing.md",
+      "blocking": true,
+      "dimension": "tests"
+    },
+    {
+      "text": "The change is small and sits beside existing code instead of reshaping it, because it is reapplied to a new nightly several times a day. No database migration",
+      "blocking": true,
+      "dimension": "scope"
+    },
+    {
+      "text": "If the hook that holds a call also gives the moment a tool really starts, report whether T3 Code could use it to stop counting the wait behind a sibling tool call as the tool's own time. Do not build it",
+      "blocking": false,
+      "dimension": "behavior"
+    }
+  ],
+  "evidence": [
+    "Commands run with their results",
+    "Time added per tool call, with the method",
+    "The diff size in files and lines"
+  ],
+  "ownershipPaths": [
+    "apps/server/src",
+    "packages/contracts/src",
+    "docs/user",
+    "docs/internals"
+  ],
+  "dependencies": [],
+  "independentFrom": [],
+  "serves": [
+    "c2"
+  ],
+  "specialist": {
+    "model": "opus",
+    "effort": "low",
+    "dispatchedTier": "default",
+    "startedAt": "2026-12-25T17:36:10.593Z"
+  },
+  "createdAt": "2026-12-25T17:36:10.593Z"
+}
