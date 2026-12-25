@@ -1,0 +1,83 @@
+{
+  "id": "assignment-0my3hawib-w5ru",
+  "intentId": "intent-0my36y15s-0kax",
+  "intentRevision": 1,
+  "roleTask": "Worker.implementation",
+  "role": {
+    "name": "implementer of sessions that are ready before the message is sent",
+    "kind": "writer"
+  },
+  "slug": "make-the-first-answer-in-an-idle-claude",
+  "objective": "Make the first answer in an idle Claude thread start much sooner by starting its Claude process while the user writes the message instead of after he sends it. Measured on real use: T3 Code releases an idle session two minutes after its last turn, and opening it again takes 1.8 to 2.5 s (15 openings; new threads 0.3 to 0.6 s). About 1.4 s of that is Claude connecting to all of the user MCP servers before the first request, which T3 Code asks for on purpose (MCP_CONNECTION_NONBLOCKING=0 on resume, upstream PR 34822, so the agent is not told its tools vanished); that behavior must stay. The user picked the goal: first word in 0.70 s without the time of the model, then 0.55 s. Wanted behavior: when the person starts writing in the composer of a thread whose session was released, the server opens the session and its Claude process as the next turn would, and the turn that follows uses it. The process opened early must be the one the turn would have opened (same model, effort, access mode, folder, servers); if anything differs when the message arrives, the turn opens its own as today. An early session nobody uses is released by the ordinary idle rule, so memory does not grow: this PC is short of memory. Findings, for the reader to check: ClaudeAdapter.ts openQuery and startTurn hold the opening and the reuse by queryIdentity, ProviderSessionManager.ts holds the idle release and holdForTurnStart, ProviderTurnStartService.start drives a turn. Upstream PR 51988 (closed, part of a stack of 6,700 lines) had a draft prewarmer for new threads; read it for ideas, not as a base. Prefer the smallest design; providers other than Claude need a decision each, and not supported is a valid one.",
+  "state": "Ready",
+  "scope": [],
+  "constraints": [
+    "tem muita tool call demorando / mas o hillclimb é pra cobrir tudo / em cada parte do projeto",
+    "Never write to the user's real T3 Code data folder, never start a server on it, and never stop or restart the running T3 Code. Tests and measurements use their own data",
+    "Real data holds conversations, paths and personal data. Only numbers and generic descriptions go into code, tests, commits and reports",
+    "A sum by span name mostly shows subscriptions that stay open; separate those from real work, and separate a command's own time from what T3 Code adds",
+    "Never end a process found by name or pattern, only one you started, by its recorded id",
+    "Never start a nested desktop compositor: it can end the user's session",
+    "Nada de sudo, driver ou ajuste do sistema",
+    "Run no repository-wide test suite; run the tests of what changed and `vp run check <paths>`, one at a time and at low priority, because the user works on this machine",
+    "No database migration and no change that stops the official build of the same version from opening the database",
+    "Machine rules in ~/.local/share/t3code-fork/notes-machine.md hold: runs over about 20 s go through the queue wrapper it names with a small NEED_MB. The adapter tests take 14 s and vp run check on a few files 4 s, so those run directly",
+    "The coordinator commits: leave the work tree uncommitted and save the diff as ~/.local/share/t3code-fork/areas/start/01-session-ready-while-typing.diff with a short notes.md beside it",
+    "A harness that runs the real server and Claude CLI against a fake model API is in ~/.local/share/t3code-fork/areas/calls/tools (main.ts, mk.sh, run.sh); copy it to a scratch folder and extend it there",
+    "não usa github actions se vai usar meu limite do github pro",
+    "The servers of a remote or tunneled connection get the same behavior; no server may do more work because a client is old or repeats the request"
+  ],
+  "criteria": [
+    {
+      "text": "With a released Claude session, a turn sent after the early opening reaches the model at least 1 s sooner than without it when Claude has MCP servers that take 1.5 s to connect, measured before and after on a real server and real Claude CLI with a fake model API, several runs in turns",
+      "blocking": true,
+      "dimension": "behavior"
+    },
+    {
+      "text": "Nothing is sent to the model, no run is created and nothing appears in the thread because of the early opening. If the person sends nothing, the session is released by the ordinary idle rule. Writing in a thread that is running, or whose session is alive, starts nothing. Repeated keystrokes ask once",
+      "blocking": true,
+      "dimension": "behavior"
+    },
+    {
+      "text": "A message sent while the early opening is still in progress waits for that same opening instead of starting a second process, and a failed early opening leaves the turn to open its own with the errors of today",
+      "blocking": true,
+      "dimension": "behavior"
+    },
+    {
+      "text": "The trigger lives in packages/client-runtime and is wired in the composers of web (which the desktop app uses), apps/mobile and apps/mobile-nitro. The new request is declared like the other protected ones, and a client that is only allowed to read a thread cannot start a process with it",
+      "blocking": true,
+      "dimension": "repo-standards"
+    },
+    {
+      "text": "The existing tests of every changed part pass, vp run check passes on the changed files, and new tests cover only breaks nothing else would notice (docs/internals/15_testing.md)",
+      "blocking": true,
+      "dimension": "regressions"
+    },
+    {
+      "text": "The change is one diff of the smallest size that does this, beside the existing code",
+      "blocking": true,
+      "dimension": "scope"
+    }
+  ],
+  "evidence": [
+    "Times before and after with the number of runs",
+    "Commands run with their results",
+    "Diff size in files and lines"
+  ],
+  "ownershipPaths": [
+    "apps/server/src",
+    "packages/contracts/src",
+    "packages/client-runtime/src",
+    "apps/web/src",
+    "apps/mobile",
+    "apps/mobile-nitro",
+    "docs"
+  ],
+  "dependencies": [],
+  "independentFrom": [],
+  "serves": [
+    "c1",
+    "c2"
+  ],
+  "createdAt": "2026-12-25T21:04:30.227Z"
+}
