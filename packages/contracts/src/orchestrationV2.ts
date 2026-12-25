@@ -4610,6 +4610,7 @@ export const ORCHESTRATION_V2_WS_METHODS = {
   getThreadProjection: "orchestration.getThreadProjection",
   getWorkflowScript: "orchestration.getWorkflowScript",
   getNativeChildWork: "orchestration.getNativeChildWork",
+  prepareTurn: "orchestration.prepareTurn",
   stopWorkflow: "orchestration.stopWorkflow",
   forceStopThread: "orchestration.forceStopThread",
   getTurnItem: "orchestration.getTurnItem",
@@ -5156,6 +5157,10 @@ export class OrchestrationV2ThreadLaunchError extends Schema.TaggedError<Orchest
   },
 ) {}
 
+/** Sent while a person writes, so the provider is running when the message arrives. */
+export const OrchestrationV2PrepareTurnInput = Schema.Struct({ threadId: ThreadId });
+export type OrchestrationV2PrepareTurnInput = typeof OrchestrationV2PrepareTurnInput.Type;
+
 export const OrchestrationV2StopWorkflowInput = Schema.Struct({
   threadId: ThreadId,
   subagentId: NodeId,
@@ -5475,6 +5480,10 @@ export const OrchestrationV2RpcSchemas = {
   getThreadProjection: {
     input: OrchestrationV2GetThreadProjectionInput,
     output: OrchestrationV2ThreadProjection,
+  },
+  prepareTurn: {
+    input: OrchestrationV2PrepareTurnInput,
+    output: Schema.Void,
   },
   stopWorkflow: {
     input: OrchestrationV2StopWorkflowInput,
