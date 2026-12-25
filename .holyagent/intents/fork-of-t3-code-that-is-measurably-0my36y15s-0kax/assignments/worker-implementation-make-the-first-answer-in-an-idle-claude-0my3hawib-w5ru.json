@@ -9,7 +9,7 @@
   },
   "slug": "make-the-first-answer-in-an-idle-claude",
   "objective": "Make the first answer in an idle Claude thread start much sooner by starting its Claude process while the user writes the message instead of after he sends it. Measured on real use: T3 Code releases an idle session two minutes after its last turn, and opening it again takes 1.8 to 2.5 s (15 openings; new threads 0.3 to 0.6 s). About 1.4 s of that is Claude connecting to all of the user MCP servers before the first request, which T3 Code asks for on purpose (MCP_CONNECTION_NONBLOCKING=0 on resume, upstream PR 34822, so the agent is not told its tools vanished); that behavior must stay. The user picked the goal: first word in 0.70 s without the time of the model, then 0.55 s. Wanted behavior: when the person starts writing in the composer of a thread whose session was released, the server opens the session and its Claude process as the next turn would, and the turn that follows uses it. The process opened early must be the one the turn would have opened (same model, effort, access mode, folder, servers); if anything differs when the message arrives, the turn opens its own as today. An early session nobody uses is released by the ordinary idle rule, so memory does not grow: this PC is short of memory. Findings, for the reader to check: ClaudeAdapter.ts openQuery and startTurn hold the opening and the reuse by queryIdentity, ProviderSessionManager.ts holds the idle release and holdForTurnStart, ProviderTurnStartService.start drives a turn. Upstream PR 51988 (closed, part of a stack of 6,700 lines) had a draft prewarmer for new threads; read it for ideas, not as a base. Prefer the smallest design; providers other than Claude need a decision each, and not supported is a valid one.",
-  "state": "Running",
+  "state": "Succeeded",
   "scope": [],
   "constraints": [
     "tem muita tool call demorando / mas o hillclimb é pra cobrir tudo / em cada parte do projeto",
@@ -83,7 +83,63 @@
     "direct": true,
     "model": "opus",
     "effort": "low",
-    "startedAt": "2026-12-25T21:04:37.434Z"
+    "startedAt": "2026-12-25T21:04:37.434Z",
+    "finishedAt": "2026-12-25T21:55:35.988Z"
+  },
+  "result": "result: done, commit 15e9791f38 on mine/54-session-ready-while-typing, composed into patched/nightly.\n\nevidence:\n- c1: not a tool call; this piece serves the wait before the first one. The time is T3 Code's own, separate from the model's: a fake model answers at once.\n- c2: turn start, one part of the whole: an idle thread's first reply no longer waits for the agent to start.\n- criterion 1: with an MCP server that takes 1.5 s, on the real server and Claude program with a fake model, median of 5 each: message to first model request 1,752 ms before, 68 ms after 3 s of writing (1,684 ms sooner).\n- criterion 2: the fake model received only the two requests of each turn, all after the message; with nothing sent for longer than the idle limit no process was left (2 of 2); a live process or a running turn returns early in prepareTurn; the client asks at most once a minute.\n- criterion 3: message sent 0.3 s into the start: one process, 1,388 ms (5 of 5). A failed start is caught and logged by the service; the turn then opens its own.\n- criterion 4: packages/client-runtime/src/state/turnPreparation.ts, called by the web, apps/mobile and apps/mobile-nitro composers; the request needs the operate scope in CLIENT_GUARDED_RPC_SCOPES and a server capability.\n- criterion 5: tests of ClaudeAdapter, ProviderSessionManager, ClaudeDriver and RpcAuthorization 386 passed, lazy adapter 3, contracts 3; vp run check passes on every changed file; one new test, a turn runs on the process prepared for it.\n- criterion 6: one commit, 22 files, about 330 lines added, beside the existing code.\n- Times before and after with the number of runs: 1,752 ms to 68 ms, 5 runs each, alternating in one server.\n- Commands run with their results: vp run check on the changed files, pass; vp test run on the files above, pass; on the composed branch 358 passed.\n- Diff size in files and lines: 22 files, about 330 lines added and 7 removed.\n\nunverified: the composers were not driven in a real window; confirm in real use after the install.\n",
+  "acceptance": {
+    "revision": 1,
+    "rationale": "Measured before and after on the real server and Claude program: 1,752 ms to 68 ms; one process when the message arrives mid-start; tests and checks pass.",
+    "criteria": [
+      {
+        "criterion": "With a released Claude session, a turn sent after the early opening reaches the model at least 1 s sooner than without it when Claude has MCP servers that take 1.5 s to connect, measured before and after on a real server and real Claude CLI with a fake model API, several runs in turns",
+        "support": "with an MCP server that takes 1.5 s, on the real server and Claude program with a fake model, median of 5 each: message to first model request 1,752 ms before, 68 ms after 3 s of writing (1,684 ms sooner)."
+      },
+      {
+        "criterion": "Nothing is sent to the model, no run is created and nothing appears in the thread because of the early opening. If the person sends nothing, the session is released by the ordinary idle rule. Writing in a thread that is running, or whose session is alive, starts nothing. Repeated keystrokes ask once",
+        "support": "the fake model received only the two requests of each turn, all after the message; with nothing sent for longer than the idle limit no process was left (2 of 2); a live process or a running turn returns early in prepareTurn; the client asks at most once a minute."
+      },
+      {
+        "criterion": "A message sent while the early opening is still in progress waits for that same opening instead of starting a second process, and a failed early opening leaves the turn to open its own with the errors of today",
+        "support": "message sent 0.3 s into the start: one process, 1,388 ms (5 of 5). A failed start is caught and logged by the service; the turn then opens its own."
+      },
+      {
+        "criterion": "The trigger lives in packages/client-runtime and is wired in the composers of web (which the desktop app uses), apps/mobile and apps/mobile-nitro. The new request is declared like the other protected ones, and a client that is only allowed to read a thread cannot start a process with it",
+        "support": "packages/client-runtime/src/state/turnPreparation.ts, called by the web, apps/mobile and apps/mobile-nitro composers; the request needs the operate scope in CLIENT_GUARDED_RPC_SCOPES and a server capability."
+      },
+      {
+        "criterion": "The existing tests of every changed part pass, vp run check passes on the changed files, and new tests cover only breaks nothing else would notice (docs/internals/15_testing.md)",
+        "support": "tests of ClaudeAdapter, ProviderSessionManager, ClaudeDriver and RpcAuthorization 386 passed, lazy adapter 3, contracts 3; vp run check passes on every changed file; one new test, a turn runs on the process prepared for it."
+      },
+      {
+        "criterion": "The change is one diff of the smallest size that does this, beside the existing code",
+        "support": "one commit, 22 files, about 330 lines added, beside the existing code."
+      }
+    ],
+    "evidence": [
+      {
+        "label": "Times before and after with the number of runs",
+        "support": "1,752 ms to 68 ms, 5 runs each, alternating in one server."
+      },
+      {
+        "label": "Commands run with their results",
+        "support": "vp run check on the changed files, pass; vp test run on the files above, pass; on the composed branch 358 passed."
+      },
+      {
+        "label": "Diff size in files and lines",
+        "support": "22 files, about 330 lines added and 7 removed."
+      }
+    ],
+    "goal": [
+      {
+        "criterion": "c1",
+        "support": "not a tool call; this piece serves the wait before the first one. The time is T3 Code's own, separate from the model's: a fake model answers at once."
+      },
+      {
+        "criterion": "c2",
+        "support": "turn start, one part of the whole: an idle thread's first reply no longer waits for the agent to start."
+      }
+    ]
   },
   "createdAt": "2026-12-25T21:04:30.227Z"
 }
