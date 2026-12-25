@@ -5852,9 +5852,14 @@ function isClaudeActiveSteeringAbortResult(message: SDKResultMessage): boolean {
   );
 }
 
-function isClaudeProviderContinuationTurn(
-  input: ProviderAdapter.ProviderAdapterTurnInput,
-): boolean {
+/** What opening Claude's process reads from the turn it is opened for. */
+type ClaudeQueryTurnInput = ProviderAdapter.ProviderAdapterPrepareTurnInput &
+  Pick<
+    ProviderAdapter.ProviderAdapterTurnInput,
+    "nativeThreadHasTurns" | "providerTurnOrdinal" | "restartContinuationOfRunId" | "resume"
+  > & { readonly message: Omit<ProviderAdapter.ProviderAdapterTurnMessage, "messageId"> };
+
+function isClaudeProviderContinuationTurn(input: Pick<ClaudeQueryTurnInput, "message">): boolean {
   return input.message.createdBy === "agent" && input.message.creationSource === "provider";
 }
 
@@ -7457,7 +7462,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
         let bypassCache: { cwd: string | null; availability: ClaudeBypassAvailability } | null =
           null;
         const queryPolicyForTurn = Effect.fnUntraced(function* (
-          turnInput: ProviderAdapter.ProviderAdapterTurnInput,
+          turnInput: Pick<ProviderAdapter.ProviderAdapterTurnInput, "runtimePolicy">,
         ) {
           if (
             permissionModeForClaudeRuntimePolicy(turnInput.runtimePolicy) !== "bypassPermissions"
@@ -16591,8 +16596,11 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             ),
           );
 
+        // A turn sent while its process is being prepared waits for that process instead of
+        // starting another one.
+        const queryOpening = yield* Semaphore.make(1);
         const openQuery = Effect.fnUntraced(function* (
-          turnInput: ProviderAdapter.ProviderAdapterTurnInput,
+          turnInput: ClaudeQueryTurnInput,
           nativeThreadId: string,
           queryPolicy: Effect.Success<ReturnType<typeof queryPolicyForTurn>>,
         ) {
@@ -17343,6 +17351,47 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
           return context;
         });
 
+        const prepareTurn = Effect.fn("ClaudeAdapter.prepareTurn")(
+          function* (turnInput: ProviderAdapter.ProviderAdapterPrepareTurnInput) {
+            const nativeThreadId = yield* getNativeThreadId(turnInput.providerThread);
+            const live = yield* Ref.get(queryContext);
+            if (
+              (yield* Ref.get(activeTurn)) !== null ||
+              (live !== null && !hasClaudeQueryEnded(live)) ||
+              // A pinned head is a rewind; only its own turn may resume there.
+              (yield* getNativeConversationHeadId(turnInput.providerThread)) !== undefined ||
+              (yield* claudeTranscriptState(nativeThreadId)) !== "conversation"
+            ) {
+              return;
+            }
+            modelCatalog = yield* loadModelCatalog;
+            yield* Ref.update(openedNativeThreads, (current) =>
+              new Set(current).add(nativeThreadId),
+            );
+            yield* openQuery(
+              {
+                ...turnInput,
+                providerTurnOrdinal: 1,
+                message: { text: "", attachments: [], createdBy: "user", creationSource: "web" },
+              },
+              nativeThreadId,
+              yield* queryPolicyForTurn(turnInput),
+            );
+          },
+          (effect) => queryOpening.withPermits(1)(effect),
+          (effect, turnInput) =>
+            effect.pipe(
+              Effect.mapError(
+                (cause) =>
+                  new ProviderAdapter.ProviderAdapterProtocolError({
+                    driver: CLAUDE_PROVIDER,
+                    detail: `Claude could not be started ahead for thread ${turnInput.threadId}.`,
+                    payload: cause,
+                  }),
+              ),
+            ),
+        );
+
         const startTurn = Effect.fn("ClaudeAdapter.startTurn")(
           function* (turnInput: ProviderAdapter.ProviderAdapterTurnInput) {
             const turnCatalog = yield* loadModelCatalog;
@@ -17509,7 +17558,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
                     );
             const [querySession] = yield* Effect.all(
               [
-                openQuery(turnInput, nativeThreadId, queryPolicy),
+                queryOpening.withPermits(1)(openQuery(turnInput, nativeThreadId, queryPolicy)),
                 promptUuid !== null && !needsSkillsBeforeMessage ? loadTurnSkills : Effect.void,
               ],
               { concurrency: "unbounded" },
@@ -19045,6 +19094,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               ),
           ),
           resumeTurn: (input) => startTurn(ProviderAdapter.resumeTurnInput(input)),
+          prepareTurn,
           startTurn,
           compactThread: (turnInput) =>
             startTurn({

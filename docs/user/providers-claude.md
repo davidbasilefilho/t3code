@@ -39,6 +39,7 @@ Add a second Claude instance with **Add provider** in **Settings → Providers**
 
 ## Steering, usage limits, and tasks
 
+- **First reply in an idle thread**: T3 Code stops Claude after a few minutes without work. It starts Claude again as soon as you write in that thread, so your message does not wait for it. Nothing is sent to Claude before you send the message.
 - **Steering**: When you steer, T3 immediately asks Claude to move eligible shell commands and subagents to the background. Claude can then read your message while the work continues. Commands Claude had lined up after them wait until it has read your message. If Claude has only been thinking for 3 seconds, T3 cuts that thought short so it reads your message, then goes on with its work. Other tools may need to finish first. If Claude exits or drops the message, T3 queues it for the next turn.
 - **Usage limits**: Mid-turn limit hits display the window and reset time; Claude holds the turn until reset, or you can stop and resume later.
 - **Task lists**: Add `CLAUDE_CODE_ENABLE_TODO_TOOLS=1` in the instance's **Environment variables** to show Claude's task list progress in web and desktop threads.
