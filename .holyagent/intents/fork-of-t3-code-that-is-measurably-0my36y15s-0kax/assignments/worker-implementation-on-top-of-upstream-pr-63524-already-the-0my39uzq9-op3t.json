@@ -84,8 +84,11 @@
     "c2"
   ],
   "specialist": {
+    "agentId": "af987da3cc6a16b0c",
     "model": "opus",
     "effort": "low",
+    "tier": "default",
+    "kind": "writer",
     "dispatchedTier": "default",
     "startedAt": "2026-12-25T17:36:10.593Z"
   },

@@ -18,7 +18,7 @@
   ],
   "revision": 1,
   "state": "Open",
-  "status": "Fork channels main, stable and nightly are published with patched/* on top, refreshed by a timer. Own fix 1 of at most 3 is upstream as pingdotgg/t3code#65768. Next: read the checks of the patched nightly, compare it with the official nightly (server and web metrics), build it, test it on separate data, warn the running sessions, wait for their answers, restart into it and tell them to continue. Stable cannot open a database already used by nightly until stable catches up. Way back: the official build of the same nightly version.",
+  "status": "The patched nightly is built and opened in isolation on a copy of the data; the official build of the same version opens that copy again afterwards, and T3 Connect's public key is in the build. Waiting for a repeat of the first-word measurement, because the first comparison showed it 15 to 23 percent slower while other work ran. Then: drop a patch if one is at fault, warn every running session, wait for the answers, restart into the fork with the game closed and tell each to continue. In progress in two Assignments: a careful restart on top of upstream PR 63524, and a prototype of Claude sessions that outlive the server. Own upstream PR open: pingdotgg/t3code#65768.",
   "goal": {
     "criteria": [
       {

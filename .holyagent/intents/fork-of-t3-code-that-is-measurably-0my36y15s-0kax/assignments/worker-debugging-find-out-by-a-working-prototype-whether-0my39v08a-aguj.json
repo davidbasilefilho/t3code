@@ -63,8 +63,11 @@
     "c2"
   ],
   "specialist": {
+    "agentId": "aa12a773130d5d0f1",
     "model": "opus",
-    "effort": "low",
+    "effort": "high",
+    "tier": "heavy",
+    "kind": "writer",
     "dispatchedTier": "default",
     "raiseReason": "Open-ended design across the provider adapter, process ownership and recovery, with no known approach",
     "startedAt": "2026-12-25T17:36:11.242Z"
