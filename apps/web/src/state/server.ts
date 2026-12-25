@@ -55,6 +55,19 @@ export const primaryScheduledUpdateAtom = Atom.make((get) => {
   const environmentId = get(primaryEnvironmentIdAtom);
   return environmentId === null ? null : get(serverEnvironment.scheduledUpdateAtom(environmentId));
 }).pipe(Atom.withLabel("web-primary-scheduled-update"));
+/** How far this app's own server is with stopping its agents. */
+export const primarySafeStopAtom = Atom.make((get) => {
+  const environmentId = get(primaryEnvironmentIdAtom);
+  return environmentId === null ? null : get(serverEnvironment.safeStopAtom(environmentId));
+}).pipe(Atom.withLabel("web-primary-safe-stop"));
+export const primaryHasSafeStopAtom = Atom.make((get) => {
+  const environmentId = get(primaryEnvironmentIdAtom);
+  return (
+    environmentId !== null &&
+    get(serverEnvironment.configValueAtom(environmentId))?.environment.capabilities.safeStop ===
+      true
+  );
+}).pipe(Atom.withLabel("web-primary-has-safe-stop"));
 export const updateOutdatedServer = createOutdatedServerUpdateCommand(connectionAtomRuntime);
 export const environmentServerConfigsAtom = createEnvironmentServerConfigsAtom({
   catalogValueAtom: environmentCatalog.catalogValueAtom,
