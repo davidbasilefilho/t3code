@@ -2812,26 +2812,39 @@ layer("GitHubPullRequestApi.layer", (it) => {
     }),
   );
 
-  it.effect("revalidates same-repository workflow changes without a new head", () =>
+  it.effect("revalidates same-repository workflow changes, on the same head and on a new one", () =>
     Effect.gen(function* () {
-      const sha = "a".repeat(40);
+      let sha = "a".repeat(40);
       let runsChanged = false;
       let expectedRuns = 0;
       let checkRunsVersion = 0;
       let reads = 0;
       let lastKnownRuns: ReadonlyArray<unknown> | undefined;
+      let lastKnownHead: string | undefined;
       mockedExecute.mockImplementation((call) => {
         if (call.kind !== "rest") return Effect.die("Expected REST");
         const isRuns = call.path.includes("actions/runs?");
         const isCheckRuns = call.path.includes("/check-runs?");
+        const isHead = call.path.endsWith("/pulls/7");
+        if (!isHead && !call.path.includes(sha)) {
+          return Effect.succeed(output("", false, false, {}, 304));
+        }
         const changed = (isRuns && runsChanged) || (isCheckRuns && checkRunsVersion > 0);
-        if (call.ifNoneMatch && !changed) return Effect.succeed(output("", false, false, {}, 304));
-        const body = call.path.endsWith("/pulls/7")
+        if (call.ifNoneMatch && !changed && (!isHead || call.ifNoneMatch === sha)) {
+          return Effect.succeed(output("", false, false, {}, 304));
+        }
+        const body = isHead
           ? { head: { sha, repo: { id: 1 } }, base: { repo: { id: 1 } } }
           : isRuns
             ? { workflow_runs: runsChanged ? workflowRuns([10]).workflow_runs : [] }
             : {};
-        const etag = isCheckRuns ? `checks-${checkRunsVersion}` : changed ? "new" : "old";
+        const etag = isHead
+          ? sha
+          : isCheckRuns
+            ? `checks-${checkRunsVersion}`
+            : changed
+              ? "new"
+              : "old";
         return Effect.succeed(output(encodeJson(body), false, false, { etag }));
       });
       const revalidate = yield* makeChecksRevalidator;
@@ -2839,6 +2852,7 @@ layer("GitHubPullRequestApi.layer", (it) => {
         reads++;
         const known = yield* KnownWorkflowRuns;
         lastKnownRuns = known?.runs;
+        lastKnownHead = known?.headSha;
         expect(known?.runs.length ?? 0).toBe(expectedRuns);
         return {
           state: "open" as const,
@@ -2861,6 +2875,11 @@ layer("GitHubPullRequestApi.layer", (it) => {
       yield* revalidate(pullRequestInput, read);
       expect(reads).toBe(3);
       expect(lastKnownRuns?.[0]).toBe(cachedRun);
+      sha = "b".repeat(40);
+      expectedRuns = 0;
+      yield* revalidate(pullRequestInput, read);
+      expect(reads).toBe(4);
+      expect(lastKnownHead).toBe(sha);
     }).pipe(
       Effect.provideService(GitHubRequestPolicy.PinnedGitHubCredential, {
         host: "github.com",
