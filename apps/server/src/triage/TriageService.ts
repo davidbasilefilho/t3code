@@ -134,7 +134,15 @@ const make = Effect.gen(function* () {
     const listed = yield* runGit(
       "resolveSourceRef",
       sourceDir,
-      ["ls-remote", T3CODE_REPOSITORY_URL, tag, `${tag}^{}`, "refs/heads/main"],
+      [
+        "ls-remote",
+        "--heads",
+        "--tags",
+        T3CODE_REPOSITORY_URL,
+        tag,
+        `${tag}^{}`,
+        "refs/heads/main",
+      ],
       // Triage still starts without source; a dead network should not stall it.
       5_000,
     );
