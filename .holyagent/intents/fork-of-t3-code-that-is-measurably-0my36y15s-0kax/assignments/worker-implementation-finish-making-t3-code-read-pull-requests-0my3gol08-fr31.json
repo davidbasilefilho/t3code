@@ -9,7 +9,7 @@
   },
   "slug": "finish-making-t3-code-read-pull-requests",
   "objective": "Finish making T3 Code read pull requests faster and with fewer requests. Read ~/.local/share/t3code-fork/areas/network/notes.md in full first: it holds the findings, the state of each diff, the limits, the stand-in server and the next steps. Three things are left. First, repeat the measurements of diffs 03 and 04 (timed once each) so the gain is told from noise, with 04 also alone. Second, finish or drop the change that answers an unchanged checks poll in one round trip, with a head that moves between two polls, an endpoint that is unavailable and a rate limit covered. Third, look for the same patterns in the other forges (GitLab, Forgejo, Bitbucket, Bitbucket Data Center, Azure DevOps, GitCafe, TanStack Source, Cursor Origin): reads thrown away, reads one after another that could start together, reads that repeat unchanged; fix those with a clear gain and list each forge with its cost or a statement that it could not be measured. The user said no part may be skipped.",
-  "state": "Ready",
+  "state": "Running",
   "scope": [],
   "constraints": [
     "tem muita tool call demorando / mas o hillclimb é pra cobrir tudo / em cada parte do projeto / inclusive requests para servidores na internet e tals e tudo / separe os prs corretamente",
@@ -71,5 +71,11 @@
     "c1",
     "c2"
   ],
+  "specialist": {
+    "direct": true,
+    "model": "opus",
+    "effort": "low",
+    "startedAt": "2026-12-25T22:07:21.361Z"
+  },
   "createdAt": "2026-12-25T20:47:08.889Z"
 }
