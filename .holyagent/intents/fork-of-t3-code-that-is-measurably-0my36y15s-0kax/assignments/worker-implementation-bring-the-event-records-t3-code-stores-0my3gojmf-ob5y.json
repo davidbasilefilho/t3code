@@ -1,0 +1,96 @@
+{
+  "id": "assignment-0my3gojmf-ob5y",
+  "intentId": "intent-0my36y15s-0kax",
+  "intentRevision": 1,
+  "roleTask": "Worker.implementation",
+  "role": {
+    "name": "finisher of the smaller event records",
+    "kind": "writer"
+  },
+  "slug": "bring-the-event-records-t3-code-stores",
+  "objective": "Bring the event records T3 Code stores in a day of heavy use from 79.0 MiB to at most 40, then try for 25, with no loss of history the user can see. The user picked both numbers, on the reference day (the first 45,893 events of 25 Dec 2026 UTC, payload_json of orchestration_events). The design is sized and not written: read ~/.local/share/t3code-fork/areas/storage/notes.md in full first, it holds the findings, the limits, the measuring scripts and the traps. A private copy of the reference day is already in areas/storage/reference (read only, make a working copy for writes), so no new copy of the live database is needed. The first step is tool output not stored in the event and restored on read from the turn item table; the second is dropping older updates of the same item where no reader needs them, which needs the listed readers read first. Then settle the two small started changes (the WAL age sync and the repeated tool update): keep only what a paired measurement shows as a gain. Also say what the change does to the time of a write and of opening a long thread, because smaller records must not make either slower.",
+  "state": "Running",
+  "scope": [],
+  "constraints": [
+    "tem muita tool call demorando / mas o hillclimb é pra cobrir tudo / em cada parte do projeto",
+    "Never write to the user's real T3 Code data folder, never start a server on it, and never stop or restart the running T3 Code. Tests and measurements use their own data",
+    "Real data holds conversations, paths and personal data. Only numbers and generic descriptions go into code, tests, commits and reports",
+    "A sum by span name mostly shows subscriptions that stay open; separate those from real work, and separate a command's own time from what T3 Code adds",
+    "Never end a process found by name or pattern, only one you started, by its recorded id",
+    "Never start a nested desktop compositor: it can end the user's session",
+    "Nada de sudo, driver ou ajuste do sistema",
+    "Run no repository-wide test suite; run the tests of what changed and `vp run check <paths>`, one at a time and at low priority, because the user works on this machine",
+    "No database migration and no change that stops the official build of the same version from opening the database",
+    "The machine rules in the area notes and notes-machine.md hold for every command: heavy work goes through the queue wrapper they name, and light work continues while it waits",
+    "The coordinator commits: leave the work tree uncommitted, and save each accepted improvement as its own numbered diff in the area folder",
+    "não usa github actions se vai usar meu limite do github pro",
+    "Tudo que ele escolher tem que tentar chegar até um passo menor: after a goal is met, the next harder one is tried before stopping"
+  ],
+  "criteria": [
+    {
+      "text": "Replaying the reference events through the real store gives at most 40 MiB of event payload, measured the same way before (79.0) and after, and 25 MiB is tried next and either reached or shown with its reason not to be",
+      "blocking": true,
+      "dimension": "behavior"
+    },
+    {
+      "text": "The official build of the same version still opens the database written by the new code and shows the same history, proven by running its store code on that database, and a reconnecting client gets the same events and marks as before",
+      "blocking": true,
+      "dimension": "regressions"
+    },
+    {
+      "text": "The median and the 99th percentile of a stored event and of opening the largest threads are not worse than before",
+      "blocking": true,
+      "dimension": "regressions"
+    },
+    {
+      "text": "The path from a provider event to stored event, projection and message to the client, and the path that loads a long thread, are measured on a workload shaped like real use, and the largest costs found are reduced or shown not to be reducible safely",
+      "blocking": true,
+      "dimension": "behavior"
+    },
+    {
+      "text": "Every kept change has a before and after measurement of the same workload under the same conditions, repeated enough to tell the gain from noise. A change whose gain cannot be told from noise is undone and listed as tried",
+      "blocking": true,
+      "dimension": "behavior"
+    },
+    {
+      "text": "No behavior the user sees is lost: nothing dropped, delayed noticeably or shown stale, and recovery after a crash or restart keeps working. The existing tests of every changed part pass, and new tests cover only breaks nothing else would notice (docs/internals/15_testing.md)",
+      "blocking": true,
+      "dimension": "regressions"
+    },
+    {
+      "text": "Each improvement is its own small diff that applies on its own or names the one it needs, sits beside existing code instead of reshaping it, and could be offered to the original project as one bug fix. Check open and merged upstream pull requests for the same problem first and name any found, because helping an existing one is preferred",
+      "blocking": true,
+      "dimension": "scope"
+    },
+    {
+      "text": "The report ranks what was measured, what was improved, what was tried without gain and what is left with its expected size, and says which one or two improvements a strict maintainer would most likely accept as a fix",
+      "blocking": true,
+      "dimension": "behavior"
+    }
+  ],
+  "evidence": [
+    "Method and numbers before and after for each kept change",
+    "Commands run with their results",
+    "Diff size of each improvement in files and lines"
+  ],
+  "ownershipPaths": [
+    "apps/server/src/orchestration-v2",
+    "apps/server/src/persistence",
+    "packages/contracts/src",
+    "packages/shared/src"
+  ],
+  "dependencies": [],
+  "independentFrom": [],
+  "followUpOf": "assignment-0my3f1s16-qy6u",
+  "serves": [
+    "c1",
+    "c2"
+  ],
+  "specialist": {
+    "model": "opus",
+    "effort": "low",
+    "dispatchedTier": "default",
+    "startedAt": "2026-12-25T20:47:07.096Z"
+  },
+  "createdAt": "2026-12-25T20:47:07.096Z"
+}
