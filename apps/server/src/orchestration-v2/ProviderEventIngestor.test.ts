@@ -36,6 +36,7 @@ import * as EventStore from "./EventStore.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ProviderEventIngestor from "./ProviderEventIngestor.ts";
 import * as ThreadCommandExecutor from "./ThreadCommandExecutor.ts";
+import { projectDomainEventForWire } from "./WireProjection.ts";
 
 const threadId = ThreadId.make("thread:ingest-plan");
 const instanceId = ProviderInstanceId.make("acp");
@@ -235,17 +236,32 @@ describe("ProviderEventIngestor progress writes", () => {
             readonly occurred_at: string;
             readonly payload_json: string;
           }>`SELECT event_type, occurred_at, payload_json FROM orchestration_events WHERE sequence = ${sequence}`;
-          const encoded = yield* encode(event);
-          assert.deepEqual(row, {
-            event_type: encoded.type,
-            occurred_at: encoded.occurredAt,
-            payload_json: JSON.stringify(encoded.payload),
-          });
+          const encoded = yield* encode(projectDomainEventForWire(event));
+          assert.deepEqual(
+            { ...row!, payload_json: JSON.parse(row!.payload_json) },
+            {
+              event_type: encoded.type,
+              occurred_at: encoded.occurredAt,
+              payload_json: JSON.parse(JSON.stringify(encoded.payload)),
+            },
+          );
         }
         const replayed = yield* eventStore
           .read({ threadId, afterSequence: stored[0]!.sequence - 1 })
           .pipe(Stream.runCollect);
-        assert.deepEqual(replayed, stored);
+        assert.deepEqual(
+          replayed,
+          stored.map((entry) => ({ ...entry, event: projectDomainEventForWire(entry.event) })),
+        );
+        // The log leaves the output out; the item's own row is where it stays.
+        const [itemRow] = yield* sql<{ readonly payload_json: string }>`
+          SELECT payload_json FROM orchestration_v2_projection_turn_items
+          WHERE turn_item_id = ${item.id}
+        `;
+        assert.equal(
+          itemRow?.payload_json,
+          JSON.stringify((yield* encode(stored[1]!.event)).payload),
+        );
       }).pipe(Effect.provide(layer)),
   );
 });
