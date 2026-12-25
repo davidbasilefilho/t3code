@@ -19,6 +19,7 @@ import * as TestClock from "effect/testing/TestClock";
 import * as ServerConfig from "../config.ts";
 import { makeCodexAppServerSpawnCommand } from "../orchestration-v2/Adapters/CodexAdapter.ts";
 import * as ProcessRunner from "../processRunner.ts";
+import * as AgentHolder from "./agentHolder.ts";
 import * as ProviderProcesses from "./providerProcesses.ts";
 import {
   isMacApp,
@@ -60,12 +61,21 @@ const withFakeSystemd = <A, E>(
     leftovers = false,
     liveOwner = false,
     slow = false,
+    inherited = new Map<string, AgentHolder.HeldAgent>(),
+    environs = new Map<string, string>(),
+    prepareLeftovers,
   }: {
     readonly oomPolicy?: boolean;
     readonly leftovers?: boolean;
     readonly liveOwner?: boolean;
     /** Every systemd call takes a second on the test clock, which runs alongside `body`. */
     readonly slow?: boolean;
+    readonly inherited?: ReadonlyMap<string, AgentHolder.HeldAgent>;
+    readonly environs?: ReadonlyMap<string, string>;
+    readonly prepareLeftovers?: (input: {
+      readonly cgroupRoot: string;
+      readonly controlGroup: string;
+    }) => void;
   } = {},
 ) =>
   Effect.gen(function* () {
@@ -130,10 +140,24 @@ const withFakeSystemd = <A, E>(
     const fileSystem = yield* FileSystem.FileSystem;
     const { stateDir } = yield* ServerConfig.ServerConfig;
     if (leftovers) {
-      units.set(ownedAgentSlice(stateDir), { activeState: "active", result: "success" });
+      const slice = ownedAgentSlice(stateDir);
+      const controlGroup = `/${slice}`;
+      units.set(slice, { activeState: "active", result: "success", controlGroup });
+      NodeFS.mkdirSync(NodePath.join(cgroupRoot, controlGroup), { recursive: true });
+      NodeFS.writeFileSync(
+        NodePath.join(cgroupRoot, controlGroup, "cgroup.events"),
+        "populated 1\nfrozen 0\n",
+      );
+      prepareLeftovers?.({ cgroupRoot, controlGroup });
     }
     const acquire = make.pipe(
       Effect.provideService(ProviderProcesses.ProviderProcesses, { hasOtherLiveOwner: liveOwner }),
+      Effect.provideService(
+        AgentHolder.AgentHolders,
+        inherited.size === 0
+          ? undefined
+          : ({ inherited } as unknown as AgentHolder.AgentHoldersShape),
+      ),
       Effect.provideService(ProcessRunner.ProcessRunner, runner),
       Effect.provideService(HostProcess.Platform, "linux"),
       Effect.provideService(HostProcess.TotalMemoryBytes, () => memory.total),
@@ -149,6 +173,8 @@ const withFakeSystemd = <A, E>(
             if (path === "/proc/meminfo") {
               return `MemTotal:       16384 kB\nSwapTotal:      ${memory.swapKb} kB\n`;
             }
+            const environ = environs.get(path);
+            if (environ !== undefined) return environ;
             const target = path.replace("/sys/fs/cgroup", cgroupRoot);
             return NodeFS.existsSync(target) ? NodeFS.readFileSync(target, "utf8") : "";
           }),
@@ -630,6 +656,56 @@ describe("AgentScope service", () => {
       { slow: true },
     ),
   );
+
+  it.effect("keeps command scopes of taken-over agents and stops the rest", () => {
+    const heldAgent: AgentHolder.HeldAgent = {
+      pid: 101,
+      startTime: "1",
+      threadId: "thread-held",
+      directory: "/tmp/held",
+      unit: "t3code-claude-11111111.scope",
+      owner: { pid: 1, startTime: "1" },
+    };
+    const writeScope = (
+      cgroupRoot: string,
+      controlGroup: string,
+      unit: string,
+      procs: ReadonlyArray<number>,
+    ) => {
+      const dir = NodePath.join(cgroupRoot, controlGroup, unit);
+      NodeFS.mkdirSync(dir, { recursive: true });
+      NodeFS.writeFileSync(NodePath.join(dir, "cgroup.procs"), `${procs.join("\n")}\n`);
+    };
+    return withFakeSystemd(
+      ({ calls }) =>
+        Effect.sync(() => {
+          const stopped = stopsOf(calls)
+            .flatMap((args) => args.slice(2))
+            .toSorted();
+          expect(stopped).toEqual([
+            "run-gone.scope",
+            "t3code-claude-22222222.scope",
+            "t3code-claude-33333333.scope",
+          ]);
+        }),
+      {
+        leftovers: true,
+        inherited: new Map([[heldAgent.threadId, heldAgent]]),
+        environs: new Map([
+          ["/proc/201/environ", "PATH=/usr/bin\0T3CODE_THREAD_ID=thread-held\0"],
+          ["/proc/202/environ", "PATH=/usr/bin\0T3CODE_THREAD_ID=thread-held\0"],
+          ["/proc/203/environ", "PATH=/usr/bin\0T3CODE_THREAD_ID=thread-gone\0"],
+        ]),
+        prepareLeftovers: ({ cgroupRoot, controlGroup }) => {
+          writeScope(cgroupRoot, controlGroup, "t3code-claude-11111111.scope", [101]);
+          writeScope(cgroupRoot, controlGroup, "run-held.scope", [201]);
+          writeScope(cgroupRoot, controlGroup, "t3code-claude-22222222.scope", [202]);
+          writeScope(cgroupRoot, controlGroup, "run-gone.scope", [203]);
+          writeScope(cgroupRoot, controlGroup, "t3code-claude-33333333.scope", [204]);
+        },
+      },
+    );
+  });
 
   it.effect("leaves the slice to another live server sharing this home", () =>
     withFakeSystemd(({ calls }) => Effect.sync(() => expect(stopsOf(calls)).toEqual([])), {
