@@ -1111,7 +1111,7 @@ describe("ClaudeAdapter query policy, launch args, MCP config & redaction", () =
                 cwd: "/workspace",
               },
               undefined,
-              { signal: new AbortController().signal },
+              { signal: AbortSignal.any([]) },
             ),
           ),
         ),
@@ -4603,11 +4603,15 @@ describe("ClaudeAdapter skills, steering & model/selection updates", () => {
   );
 
   // regression: #60307 Claude Code starts the next call of a batch as soon as one moves to the background
-  it.effect("keeps a foreground command in place while later calls in its batch wait on it", () =>
+  it.effect("delivers a person's message mid-batch without starting its later calls", () =>
     Effect.gen(function* () {
       const moves: Array<string> = [];
       const h = yield* makeClaudeHarness({
-        query: { onBackgroundTasks: (id) => Effect.sync(() => (moves.push(id), true)) },
+        query: {
+          // Only a running command moves; the later ones have not started.
+          onBackgroundTasks: (id) =>
+            Effect.sync(() => (moves.push(id), id === "toolu-batch-write")),
+        },
       });
       const turn = yield* h.startTurn("Write result.txt, then read it.");
       const messageId = "msg-write-read";
@@ -4624,18 +4628,49 @@ describe("ClaudeAdapter skills, steering & model/selection updates", () => {
           { messageId, userMessageUuids: [h.claude.promptUuid(0)] },
         ),
       );
-      yield* h.steerTurn(turn, "hi");
+      yield* h.steerTurn(turn, "The docs build is green.", { creationSource: "server" });
       yield* TestClock.adjust(0);
       assert.deepEqual(moves, []);
       yield* h.claude.emitAndWait(
         F.assistantToolUse(
-          { id: "toolu-batch-read", name: "Read", input: { file_path: "result.txt" } },
+          [
+            { id: "toolu-batch-check", name: "Bash", input: { command: "sh check.sh" } },
+            { id: "toolu-batch-read", name: "Read", input: { file_path: "result.txt" } },
+          ],
           { messageId },
         ),
       );
       yield* h.claude.emitAndWait(F.streamDelta({ type: "message_stop" }));
+      const decision = Effect.fnUntraced(function* (id: string) {
+        const output = yield* Effect.promise(() =>
+          h.claude.latestOptions()!.hooks!.PreToolUse![0]!.hooks[0]!(
+            {
+              hook_event_name: "PreToolUse",
+              session_id: NATIVE_SESSION,
+              transcript_path: "",
+              cwd: "/",
+              tool_name: "Read",
+              tool_input: {},
+              tool_use_id: id,
+            },
+            id,
+            { signal: AbortSignal.any([]) },
+          ),
+        );
+        const specific = "hookSpecificOutput" in output ? output.hookSpecificOutput : undefined;
+        return specific?.hookEventName === "PreToolUse" ? specific.permissionDecision : undefined;
+      });
+      // An automated message waits for the batch.
       yield* TestClock.adjust("10 seconds");
       assert.deepEqual(moves, []);
+      assert.isUndefined(yield* decision("toolu-batch-read"));
+
+      yield* h.steerTurn(turn, "Stop, use the other file.");
+      yield* TestClock.adjust(0);
+      assert.include(moves, "toolu-batch-write");
+      assert.equal(yield* decision("toolu-batch-check"), "deny");
+      assert.equal(yield* decision("toolu-batch-read"), "deny");
+      assert.isUndefined(yield* decision("toolu-next-batch"));
     }).pipe(Effect.provide(layerAdapterTest)),
   );
 
