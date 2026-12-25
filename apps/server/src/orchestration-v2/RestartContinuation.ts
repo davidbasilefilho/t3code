@@ -5,9 +5,12 @@ import {
   idleCompactionOf,
   isCompactionCommandMessage,
   isOrchestrationV2WorkActive,
+  isDeliveredProviderTurn,
   isNativeMaintenanceCommand,
   type OrchestrationV2Run,
+  type OrchestrationV2TurnItem,
 } from "@t3tools/contracts/orchestrationV2";
+import { graphemePrefix } from "@t3tools/shared/graphemes";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import type {
@@ -19,6 +22,8 @@ import type {
 
 import * as AgentHolder from "../process/agentHolder.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import { CLAUDE_PROVIDER } from "./Adapters/ClaudeAdapterSupport.ts";
+import { isWaitingTool } from "./Adapters/claudeToolHold.ts";
 import { originalTaskId } from "./captain.ts";
 import { isPromptCacheWarm } from "./IdleCompaction.ts";
 import * as ThreadManagementService from "./ThreadManagementService.ts";
@@ -40,6 +45,22 @@ import {
 
 const CONTINUE_PROMPT =
   "Continue where you left off. Your last turn was cut short, so a command or other action it started may have finished or may still be running. Before you repeat one that changes state, confirm it did not take effect and is not still running; if you cannot tell, say so instead of repeating it.";
+
+/** Claude, when the server stopped while no command ran. */
+const CONTINUE_AFTER_CLEAN_STOP_PROMPT =
+  "Continue where you left off. T3 Code stopped and started again between two of your tool calls, so no command was cut short. A call without a result did nothing: make it again if you still need it.";
+
+const continueAfterCutPrompt = (cut: ReadonlyArray<string>) =>
+  [
+    "Continue where you left off. T3 Code stopped while this was running, so it may have finished, stopped halfway or done nothing:",
+    ...cut.map((call) => `- ${call}`),
+    "Before you repeat it or go on, check what it left behind, such as files, processes and changes on a remote. If you cannot tell, say so instead of repeating it.",
+  ].join("\n");
+
+const MAX_CUT_CALLS = 10;
+const MAX_CUT_CALL_LENGTH = 4_000;
+/** Recovery ends a thread and its subagents' threads one after another. */
+const SAME_RESTART_MS = 60_000;
 
 const MAX_CONTINUATION_CHAIN = 3;
 const CONTINUATION_LOOP_WINDOW_MS = 5 * 60 * 1_000;
@@ -109,6 +130,68 @@ export const restartStopRequested = Effect.fn("RestartContinuation.restartStopRe
     );
   },
 );
+
+function describeCutCall(item: OrchestrationV2TurnItem): string | undefined {
+  const text =
+    item.type === "command_execution"
+      ? `command: ${item.input}`
+      : item.type === "file_change"
+        ? `file change: ${item.fileName}`
+        : // Claude's own remaining tools only read.
+          item.type === "dynamic_tool" &&
+            item.toolName?.startsWith("mcp__") &&
+            !isWaitingTool(item.toolName)
+          ? `tool: ${item.toolName}`
+          : undefined;
+  if (text === undefined || text.length <= MAX_CUT_CALL_LENGTH) return text;
+  return `${graphemePrefix(text, MAX_CUT_CALL_LENGTH)}… (shortened)`;
+}
+
+/** The calls that recovery ended while they ran, in this thread and in its native subagents'. */
+const cutCalls = Effect.fn("RestartContinuation.cutCalls")(function* <E>(
+  getThreadRecords: <K extends ProjectionRecordField>(
+    threadId: ThreadId,
+    fields: ReadonlyArray<K>,
+    filter: ProjectionRecordFilter,
+  ) => Effect.Effect<ProjectionRecords<K>, E>,
+  threadId: ThreadId,
+  /** The run to continue, and those before it whose continuation never reached the agent. */
+  runs: ReadonlyArray<OrchestrationV2Run>,
+) {
+  const ended = {
+    turnItemTypes: ["command_execution", "file_change", "dynamic_tool"],
+    turnItemStatuses: ["cancelled"],
+  } as const satisfies ProjectionRecordFilter;
+  const runIds = runs.map((run) => run.id);
+  const own = yield* getThreadRecords(threadId, ["turnItems", "subagents"], {
+    ...ended,
+    turnItemRunIds: runIds,
+    subagentRunIds: runIds,
+  });
+  const children = yield* Effect.forEach(
+    own.subagents.flatMap((subagent) =>
+      subagent.origin === "provider_native" && subagent.childThreadId !== null
+        ? [subagent.childThreadId]
+        : [],
+    ),
+    (childThreadId) => getThreadRecords(childThreadId, ["turnItems"], ended),
+  );
+  return [own, ...children]
+    .flatMap(({ turnItems }) => turnItems)
+    .flatMap((item) => {
+      const { completedAt } = item;
+      // A call that a hold kept from starting has no start time.
+      if (item.startedAt === null || completedAt === null) return [];
+      const withRun = runs.some(
+        (run) =>
+          run.completedAt !== null &&
+          Math.abs(DateTime.toEpochMillis(run.completedAt) - DateTime.toEpochMillis(completedAt)) <=
+            SAME_RESTART_MS,
+      );
+      return (withRun && describeCutCall(item)) || [];
+    })
+    .slice(-MAX_CUT_CALLS);
+});
 
 /** App-owned delegations continue in their own threads and report back. */
 function hasOpenAwaitedWork(
@@ -234,7 +317,15 @@ export const continueRestartedRun = Effect.fn("RestartContinuation.continueResta
     const messageId = MessageId.make(`message:restart-continuation:${input.sourceRunId}`);
     const projection = yield* threads.getThreadRecords(
       input.threadId,
-      ["messages", "runs", "providerTurns", "attempts", "runtimeRequests", "turnItems"],
+      [
+        "messages",
+        "runs",
+        "providerTurns",
+        "attempts",
+        "runtimeRequests",
+        "turnItems",
+        "providerThreads",
+      ],
       { messageIds: [messageId], turnItemTypes: ["secret_request"] },
     );
     if (
@@ -333,13 +424,34 @@ export const continueRestartedRun = Effect.fn("RestartContinuation.continueResta
       note.work.length === 0
         ? undefined
         : restartCancelledBackgroundWorkNote(note.work, input.cause);
+    let continuePrompt = CONTINUE_PROMPT;
+    if (!held && !note.settled && input.cause !== "provider_exit") {
+      const untold = [source];
+      for (
+        let run: OrchestrationV2Run | undefined = source;
+        run?.restartContinuationOfRunId !== undefined &&
+        untold.length <= MAX_CONTINUATION_CHAIN &&
+        !projection.providerTurns.some(
+          (turn) => turn.runAttemptId === run?.activeAttemptId && isDeliveredProviderTurn(turn),
+        );
+      ) {
+        const continued: RunId = run.restartContinuationOfRunId;
+        run = projection.runs.find(({ id }) => id === continued);
+        if (run !== undefined) untold.push(run);
+      }
+      const cut = yield* cutCalls(threads.getThreadRecords, input.threadId, untold);
+      const { driver } =
+        projection.providerThreads.find(({ id }) => id === source.providerThreadId) ?? {};
+      if (cut.length > 0) continuePrompt = continueAfterCutPrompt(cut);
+      else if (driver === CLAUDE_PROVIDER) continuePrompt = CONTINUE_AFTER_CLEAN_STOP_PROMPT;
+    }
     const text = held
       ? "T3 Code restarted. Claude kept working."
       : noteText === undefined
-        ? CONTINUE_PROMPT
+        ? continuePrompt
         : note.settled
           ? noteText
-          : `${noteText}\n\n${CONTINUE_PROMPT}`;
+          : `${noteText}\n\n${continuePrompt}`;
     yield* threads
       .dispatch({
         type: "message.dispatch",

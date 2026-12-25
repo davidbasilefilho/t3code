@@ -40,6 +40,7 @@ import * as Keybindings from "./keybindings.ts";
 import * as OrchestrationMilestones from "./milestones/OrchestrationMilestones.ts";
 import * as AgentHolder from "./process/agentHolder.ts";
 import * as ExternalLauncher from "./process/externalLauncher.ts";
+import { ClaudeToolHold } from "./orchestration-v2/Adapters/claudeToolHold.ts";
 import * as EffectWorker from "./orchestration-v2/EffectWorker.ts";
 import * as LegacyV1ThreadImporter from "./orchestration-v2/legacy/LegacyV1ThreadImporter.ts";
 import * as Orchestrator from "./orchestration-v2/Orchestrator.ts";
@@ -561,6 +562,8 @@ const make = Effect.fn("serverRuntimeStartup.make")(function* (options?: Startup
   const healthTelemetry = yield* Effect.serviceOption(HealthTelemetry.HealthTelemetry);
 
   const holders = yield* AgentHolder.AgentHolders;
+  const toolHold = yield* ClaudeToolHold;
+  yield* Effect.sync(() => toolHold.saveTo(`${serverConfig.stateDir}/held-tool-calls.json`));
 
   const commandGate = yield* makeCommandGate;
   const httpListening = yield* Deferred.make<void>();

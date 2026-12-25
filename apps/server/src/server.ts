@@ -233,6 +233,7 @@ import * as CloudHttp from "./cloud/http.ts";
 import * as GuestHttp from "./guest/http.ts";
 import * as LinkThreadHttp from "./peer/linkThreadHttp.ts";
 import * as PrepareRestart from "./prepareRestart.ts";
+import * as SafeStop from "./safeStop.ts";
 import * as CloudLink from "./cloud/CloudLink.ts";
 import * as HostEnrollment from "./cloud/HostEnrollment.ts";
 import * as ConnectReachability from "./cloud/ConnectReachability.ts";
@@ -1070,6 +1071,7 @@ const layerMakeRoutes = Layer.mergeAll(
     GuestHttp.layer,
     LinkThreadHttp.layer,
     PrepareRestart.layer,
+    SafeStop.layerRoute,
     DeviceHubProxy.layer,
     ServerBrowserStream.routeLayer,
     PreviewTunnel.routeLayer,
@@ -1175,6 +1177,7 @@ const layerMakeRoutes = Layer.mergeAll(
       Layer.provideMerge(ServerSelfUpdate.layerRefusedUpdates),
     ),
   ),
+  Layer.provide(SafeStop.layer),
   Layer.provide(ProviderMaintenanceRunner.layer),
   Layer.provide(layerCommandReadiness),
   Layer.provide(ServerHttp.layerBrowserApiCors),

@@ -33,6 +33,7 @@ import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import { explicitlyRequested } from "./LimitRecoveryRequest.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as AgentHolder from "../process/agentHolder.ts";
+import { ClaudeToolHold } from "./Adapters/claudeToolHold.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { adoptStepTurn } from "../workflows/WorkflowStore.ts";
 import {
@@ -222,12 +223,16 @@ function resolveStaleBackgroundItemProviderInstanceId(
 const cancelledItem = (
   item: OrchestrationV2ThreadProjection["turnItems"][number],
   now: DateTime.Utc,
+  neverStarted: (nativeId: string) => boolean,
 ): OrchestrationV2ThreadProjection["turnItems"][number] =>
   item.type === "secret_request" && item.secretStatus === "pending"
     ? { ...item, status: "cancelled", secretStatus: "cancelled", completedAt: now, updatedAt: now }
     : {
         ...item,
         ...("streaming" in item ? { streaming: false } : {}),
+        ...(item.nativeItemRef?.nativeId != null && neverStarted(item.nativeItemRef.nativeId)
+          ? { startedAt: null }
+          : {}),
         status: "cancelled",
         completedAt: now,
         updatedAt: now,
@@ -236,6 +241,7 @@ const cancelledItem = (
 export const make = Effect.gen(function* () {
   const settings = yield* ServerSettings.ServerSettingsService;
   const holders = yield* AgentHolder.AgentHolders;
+  const toolHold = yield* ClaudeToolHold;
   const launches = yield* Effect.serviceOption(DelegateLaunches.DelegateLaunches);
   const projections = yield* ProjectionStore.ProjectionStoreV2;
   const eventSink = yield* EventSink.EventSinkV2;
@@ -1004,7 +1010,7 @@ export const make = Effect.gen(function* () {
             ...(card.runId === null ? {} : { runId: card.runId }),
             ...(card.nodeId === null ? {} : { nodeId: card.nodeId }),
             occurredAt: now,
-            payload: cancelledItem(card, now),
+            payload: cancelledItem(card, now, toolHold.neverStarted),
           });
         }
       }
@@ -1148,7 +1154,7 @@ export const make = Effect.gen(function* () {
                     completedAt: now,
                     updatedAt: now,
                   }
-                : cancelledItem(item, now),
+                : cancelledItem(item, now, toolHold.neverStarted),
           });
         }
         const unsentResume = unsentResumeRunIds.includes(run.id);
@@ -1259,7 +1265,7 @@ export const make = Effect.gen(function* () {
           ...(item.nodeId === null || item.nodeId === undefined ? {} : { nodeId: item.nodeId }),
           providerInstanceId,
           occurredAt: now,
-          payload: cancelledItem(item, now),
+          payload: cancelledItem(item, now, toolHold.neverStarted),
         });
         if (!heldPreparation && item.nodeId !== null && item.nodeId !== undefined) {
           const staleItemNode = projection.nodes.find(

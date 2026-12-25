@@ -152,6 +152,7 @@ import { UpdateTrackSwitchDialog } from "./UpdateTrackSwitchDialog";
 import { environmentIdsKey } from "~/state/environmentAtomList";
 import { environmentSessionStatesAtom } from "~/state/session";
 import { useCheckProviderUpdates } from "../ProviderUpdatesAction";
+import { SafeStopSettingsRow } from "../SafeStop";
 import { ScheduledServerUpdateActions, ScheduledServerUpdateText } from "../ScheduledServerUpdate";
 import { canUpdateServer, ServerUpdateProgress } from "../ServerUpdateAction";
 import { confirmAndInstallLocalUpdate, downloadLocalUpdate } from "../sidebar/SidebarUpdatePill";
@@ -2882,6 +2883,7 @@ export function AboutSettingsPanel() {
             />
           </>
         )}
+        <SafeStopSettingsRow />
         <MobileAppSettingsRow />
         {primaryEnvironmentId === null ? null : (
           <SettingsRow

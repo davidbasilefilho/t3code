@@ -83,6 +83,7 @@ import {
   LinkIcon,
   MessageSquareIcon,
   PaletteIcon,
+  PowerIcon,
   RotateCcwIcon,
   SettingsIcon,
   MonitorIcon,
@@ -95,6 +96,7 @@ import {
   UserPlusIcon,
   WorkflowIcon,
 } from "lucide-react";
+import { useSafeStop } from "./SafeStop";
 import { openThreadFind } from "./chat/threadFindStore";
 import { preloadThreadPullRequestsPanel } from "./chat/rightPanelSurfacePreload";
 import { dispatchPreviewAction } from "./preview/previewActionBus";
@@ -538,6 +540,7 @@ function OpenCommandPaletteDialog(props: {
   });
   const desktopLocalBootstraps = useDesktopLocalBootstraps();
   const primaryEnvironmentId = usePrimaryEnvironmentId();
+  const safeStop = useSafeStop();
   const settingsSearchItems = useCommandPaletteSettingsItems(deferredQuery.trim().length > 0);
   const { activeDraftThread, activeThread, defaultProjectRef, handleNewThread } =
     useHandleNewThread();
@@ -2119,6 +2122,17 @@ function OpenCommandPaletteDialog(props: {
       run: async () => {
         queueWorkspaceFocusFromPalette(direction);
       },
+    });
+  }
+
+  if (safeStop.toggle !== undefined) {
+    actionItems.push({
+      kind: "action",
+      value: "action:safe-stop",
+      searchTerms: ["stop", "safely", "shut down", "turn off", "computer", "agents", "resume"],
+      title: safeStop.status === null ? gt`Stop agents safely` : gt`Let agents go on`,
+      icon: <PowerIcon className={ITEM_ICON_CLASS} />,
+      run: safeStop.toggle,
     });
   }
 

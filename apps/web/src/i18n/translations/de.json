@@ -3189,6 +3189,8 @@
   "cb786d50180baabf": "Nutzung öffnen",
   "43bf8f748f083289": "Nächsten Arbeitsbereich fokussieren",
   "b67bb846c01caafa": "Vorherigen Arbeitsbereich fokussieren",
+  "d7a761b8fa39d7dd": "Agenten sicher anhalten",
+  "78331f78c2700ad7": "Agenten weitermachen lassen",
   "534ca1f3a56c84db": "Einstellungen öffnen",
   "61baf378ec5ec79b": "Projekt loslösen",
   "518bcedca1107e81": "Projekt anheften",
@@ -3753,6 +3755,26 @@
   "f8eb9982a2ef2897": "Eine Ansicht öffnen",
   "15c3625e1fb38d6f": "Tabs nach links scrollen",
   "9d797b98df95cd23": "Tabs nach rechts scrollen",
+  "71be47450eed1402": "Die Agenten konnten nicht angehalten werden",
+  "14c671371a859418": "Die Agenten konnten nicht fortgesetzt werden",
+  "5c9e32e48bfaaa89": "Kein Agent startet einen neuen Befehl.",
+  "81cf2a0e43b5a35d": [["threads", "plural", { "one": [["threads"], " Agent beendet noch seinen Befehl. Lass den Computer an."], "other": [["threads"], " Agenten beenden noch ihre Befehle. Lass den Computer an."] }]],
+  "1d1225bd4da0d74c": "Du kannst den Computer ausschalten. Die Agenten machen weiter, wenn T3 Code wieder geöffnet wird.",
+  "6dda0f0fe18c6171": [
+    [
+      "backgroundTasks",
+      "plural",
+      {
+        "one": ["Du kannst den Computer ausschalten. Die Agenten machen weiter, wenn T3 Code wieder geöffnet wird. ", ["backgroundTasks"], " Hintergrundbefehl wird beendet."],
+        "other": ["Du kannst den Computer ausschalten. Die Agenten machen weiter, wenn T3 Code wieder geöffnet wird. ", ["backgroundTasks"], " Hintergrundbefehle werden beendet."]
+      }
+    ]
+  ],
+  "abe0aad72189a388": "Lass vor dem Ausschalten des Computers jeden Agenten seinen Befehl beenden, ohne einen neuen zu starten.",
+  "6458d91973a68559": "Agenten angehalten",
+  "d622ce60fae2fd66": "Agenten werden angehalten",
+  "1d5fed48df3443e6": "Sicher anhalten",
+  "d6f03b7273e2e348": "Agenten weitermachen lassen",
   "cf0a17d6b4b901cd": [["list", "select", { "other": "Gespeicherte Issue-Ansichten", "pullRequest": "Gespeicherte Pull-Request-Ansichten" }]],
   "faa750474945192c": [["list", "select", { "other": "Issue-Ansichten konnten nicht gespeichert werden", "pullRequest": "PR-Ansichten konnten nicht gespeichert werden" }]],
   "6cf8e3fc407b9cd7": "Der lokale Speicher ist nicht verfügbar oder voll. Versuche es erneut, nachdem du Platz freigegeben oder Speicher erlaubt hast.",
@@ -11738,6 +11760,7 @@
   "2446344cc0192553": "generierte thread-titel versionskontrolle inhalt standard anbieter",
   "d503b7b5c884e329": "generierte thread-titel prompt benutzerdefiniert stil benennung umbenennen neu generieren",
   "4a586e2689f2d497": "info nach updates suchen herunterladen installieren upgrade version",
+  "f9e8b99aee772eff": "herunterfahren ausschalten computer strom neustart beenden pause agenten befehl",
   "44d8a71d6a8af6ff": "release-kanal stabil latest nightly vorabversion",
   "57e546f4a6e5972e": "t3-Befehl",
   "53950e7deed2d40e": "cli terminal shell pfad installieren kommandozeile",
