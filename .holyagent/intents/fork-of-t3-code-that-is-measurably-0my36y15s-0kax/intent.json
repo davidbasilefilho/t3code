@@ -18,7 +18,9 @@
     "tem mais otimização pra fazer né / em cada parte do projeto",
     "inclusive requests para servidores na internet e tals e tudo / cada parte do projeto / separe os prs corretamente",
     "a message sent while a session works waited long to be read: demorando toda vida / o objetivo do hillclimb é melhorar a performance em todos os pontos do app cara",
-    "não pode pular coisa"
+    "não pode pular coisa",
+    "tudo que eu selecionar tem que tentar chegar até um passo menor / isso vale pra todos as metas: each goal the user picks gets the next harder one as a second goal, tried after the first is met and before stopping. Goals picked: 9 in 10 of his messages to a working session read within 10 s (then 5 s), today 34 s; first word in 0.70 s without the model's time (then 0.55 s), today 0.90 s; at most 40 MB of new event records a day (then 25 MB), today 79 MB. Processes opened in the background: melhor não mexer nisso né? (left as they are)",
+    "não usa github actions se vai usar meu limite do github pro"
   ],
   "revision": 1,
   "state": "Open",
