@@ -82,7 +82,7 @@ import {
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { ProviderRequestKind } from "@t3tools/contracts/providerPolicy";
 import { applyThreadPullRequestLinkUpdate } from "../sourceControl/threadPullRequests.ts";
-import { projectTurnItemForWire } from "./WireProjection.ts";
+import { logsToolItemForWire, projectTurnItemForWire } from "./WireProjection.ts";
 import * as Digest from "effect/crypto/Digest";
 import * as Stream from "effect/Stream";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
@@ -4294,7 +4294,12 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
             case "turn-item.updated": {
               const payloadJson = encoded ?? (yield* encodeTurnItemPayload(event.payload));
               const updatedAt = yield* encodePayloadTimestamp(event.payload.updatedAt);
-              const payload = encoded === undefined ? payloadJson : insertedPayload;
+              const ownPayload = encoded === undefined || logsToolItemForWire(event);
+              const payload = !ownPayload
+                ? insertedPayload
+                : ordinal === undefined
+                  ? payloadJson
+                  : sql`json_set(${payloadJson}, '$.ordinal', ${ordinal})`;
               const insert = sql`
               INSERT INTO orchestration_v2_projection_turn_items (
                 turn_item_id,
@@ -4350,7 +4355,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                 payload_json = excluded.payload_json,
                 inline_work_output = excluded.inline_work_output
             `;
-              if (canRepeatPayload(payload)) {
+              if (canRepeatPayload(ownPayload ? payloadJson : payload)) {
                 const active = isOrchestrationV2WorkActive(event.payload.status);
                 // As for messages, changes() must see the guarded upsert immediately before it.
                 // An active item usually repeats its status. A settling one changes it.
