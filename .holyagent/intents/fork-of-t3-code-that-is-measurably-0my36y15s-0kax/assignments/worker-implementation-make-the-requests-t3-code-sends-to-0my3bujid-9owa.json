@@ -1,0 +1,72 @@
+{
+  "id": "assignment-0my3bujid-9owa",
+  "intentId": "intent-0my36y15s-0kax",
+  "intentRevision": 1,
+  "roleTask": "Worker.implementation",
+  "role": {
+    "name": "optimizer of requests to the internet",
+    "kind": "writer"
+  },
+  "slug": "make-the-requests-t3-code-sends-to",
+  "objective": "Make the requests T3 Code sends to servers on the internet cost clearly less time and data, and never hold up the user, a tool call or the app's start: GitHub and other forges (pull request, check and issue polling, through the API or a command line tool), the T3 Connect relay and tunnel, sign-in and token renewal, provider usage, model lists and version checks, telemetry, updates, and remote assets loaded by the interface. The goal is every such request in the server, desktop, web and mobile clients, not only the findings here. Look for requests that repeat with no change, run one after another when they could share or run together, lack conditional or cached answers, open a new connection each time, block something the user waits for, or retry badly when offline. Findings so far, to check, from 350 s with three active sessions: 17 agent activity posts to the relay (median 515 ms), 11 telemetry posts (915 ms), 3 status posts (1,022 ms), 5 pull request check reads (8.8 s in total), and 47 GitHub GraphQL responses (25.6 s in total).",
+  "state": "Ready",
+  "scope": [],
+  "constraints": [
+    "tem muita tool call demorando / mas o hillclimb é pra cobrir tudo / em cada parte do projeto / inclusive requests para servidores na internet e tals e tudo / separe os prs corretamente",
+    "Never write to the user's real T3 Code data folder, never start a server on it, and never stop or restart the running T3 Code. Tests and measurements use their own data",
+    "Real data holds conversations, paths and personal data. Only numbers and generic descriptions go into code, tests, commits and reports",
+    "A sum by span name mostly shows subscriptions that stay open; separate those from real work, and separate a command's own time from what T3 Code adds",
+    "Never end a process found by name or pattern, only one you started, by its recorded id",
+    "Never start a nested desktop compositor: it can end the user's session",
+    "Nada de sudo, driver ou ajuste do sistema",
+    "Run no repository-wide test suite; run the tests of what changed and `vp run check <paths>`, one at a time and at low priority, because the user works on this machine",
+    "No database migration and no change that stops the official build of the same version from opening the database",
+    "Rate limits, sign-in and token security stay at least as strict as today, telemetry keeps its opt-out, and nothing is sent to a service that does not receive it today"
+  ],
+  "criteria": [
+    {
+      "text": "Every kind of outward request is listed with what triggers it, how often it runs idle and active, its size and time, and whether anything waits for it; the largest avoidable costs are reduced. Measurements use local stand-in servers with realistic delay, and send no test traffic to real services beyond ordinary reads",
+      "blocking": true,
+      "dimension": "behavior"
+    },
+    {
+      "text": "Every kept change has a before and after measurement of the same workload under the same conditions, repeated enough to tell the gain from noise. A change whose gain cannot be told from noise is undone and listed as tried",
+      "blocking": true,
+      "dimension": "behavior"
+    },
+    {
+      "text": "No behavior the user sees is lost: nothing dropped, delayed noticeably or shown stale, and recovery after a crash or restart keeps working. The existing tests of every changed part pass, and new tests cover only breaks nothing else would notice (docs/internals/15_testing.md)",
+      "blocking": true,
+      "dimension": "regressions"
+    },
+    {
+      "text": "Each improvement is its own small diff that applies on its own or names the one it needs, sits beside existing code instead of reshaping it, and could be offered to the original project as one bug fix. Check open and merged upstream pull requests for the same problem first and name any found, because helping an existing one is preferred",
+      "blocking": true,
+      "dimension": "scope"
+    },
+    {
+      "text": "The report ranks what was measured, what was improved, what was tried without gain and what is left with its expected size, and says which one or two improvements a strict maintainer would most likely accept as a fix",
+      "blocking": true,
+      "dimension": "behavior"
+    }
+  ],
+  "evidence": [
+    "Method and numbers before and after for each kept change",
+    "Commands run with their results",
+    "Diff size of each improvement in files and lines"
+  ],
+  "ownershipPaths": [
+    "apps/server/src",
+    "apps/desktop/src",
+    "packages/client-runtime/src",
+    "packages/shared/src",
+    "infra"
+  ],
+  "dependencies": [],
+  "independentFrom": [],
+  "serves": [
+    "c1",
+    "c2"
+  ],
+  "createdAt": "2026-12-25T18:31:48.805Z"
+}
