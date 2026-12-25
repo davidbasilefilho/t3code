@@ -1,0 +1,79 @@
+{
+  "id": "assignment-0my3jfrfd-pnpe",
+  "intentId": "intent-0my36y15s-0kax",
+  "intentRevision": 1,
+  "roleTask": "Worker.implementation",
+  "role": {
+    "name": "optimizer of the interface, second part",
+    "kind": "writer"
+  },
+  "slug": "make-the-t3-code-interface-web-and-the",
+  "objective": "Make the T3 Code interface (web and the desktop shell around it) cost clearly less and answer faster: every part the user meets, not only the findings so far. Two parts have to be finished. First, land improvements for what is already measured as expensive: the command palette spends about 70 ms of processor per key pressed, much of it on work that does not depend on the text typed; opening a thread or the app evaluates about 180 ms of modules in one block; the shine on a running tool's label costs about 3% of a core while a tool runs. Second, measure what nobody measured yet (typing while threads stream, switching between streaming threads, file views, sidebar interactions, websocket bytes, desktop shell) and go after the largest costs found there. Read ~/.local/share/t3code-fork/areas/interface/notes.md first: it holds the method, the tools, the numbers and the traps of the earlier part, where nothing was changed yet. Its advice about the dependency install is out of date: `vp i` run directly in the work tree with a 3 GB memory limit (notes-machine.md) takes about a minute, no queue. The work tree now stands at the version the user runs. Keep notes.md current as you go, and save each proven change as a numbered diff there, so the work survives a stop. If you go long, report after the measured improvements that are ready and list the rest: the coordinator can resume you.",
+  "state": "Running",
+  "scope": [],
+  "constraints": [
+    "tem muita tool call demorando / mas o hillclimb é pra cobrir tudo / em cada parte do projeto",
+    "Never write to the user's real T3 Code data folder, never start a server on it, and never stop or restart the running T3 Code. Tests and measurements use their own data",
+    "Real data holds conversations, paths and personal data. Only numbers and generic descriptions go into code, tests, commits and reports",
+    "A sum by span name mostly shows subscriptions that stay open; separate those from real work, and separate a command's own time from what T3 Code adds",
+    "Never end a process found by name or pattern, only one you started, by its recorded id",
+    "Never start a nested desktop compositor: it can end the user's session",
+    "Nada de sudo, driver ou ajuste do sistema",
+    "Run no repository-wide test suite; run the tests of what changed and `vp run check <paths>`, one at a time and at low priority, because the user works on this machine",
+    "No database migration and no change that stops the official build of the same version from opening the database",
+    "Machine queue (gpu.sh): other projects of the user go first. Use PRIO 7 for ordinary heavy work and 9 for what can wait; keep jobs short and light work outside the queue",
+    "Do not commit, push, stash or open pull requests: the coordinator does"
+  ],
+  "criteria": [
+    {
+      "text": "Opening, thread switching, streaming, typing and idle cost are measured in a real browser engine on a long thread and several active ones, and the largest costs found are reduced or shown not to be reducible safely. Shared logic is fixed in packages/client-runtime so the mobile clients gain too",
+      "blocking": true,
+      "dimension": "behavior"
+    },
+    {
+      "text": "Every kept change has a before and after measurement of the same workload under the same conditions, repeated enough to tell the gain from noise. A change whose gain cannot be told from noise is undone and listed as tried",
+      "blocking": true,
+      "dimension": "behavior"
+    },
+    {
+      "text": "No behavior the user sees is lost: nothing dropped, delayed noticeably or shown stale, and recovery after a crash or restart keeps working. The existing tests of every changed part pass, and new tests cover only breaks nothing else would notice (docs/internals/15_testing.md)",
+      "blocking": true,
+      "dimension": "regressions"
+    },
+    {
+      "text": "Each improvement is its own small diff that applies on its own or names the one it needs, sits beside existing code instead of reshaping it, and could be offered to the original project as one bug fix. Check open and merged upstream pull requests for the same problem first and name any found, because helping an existing one is preferred",
+      "blocking": true,
+      "dimension": "scope"
+    },
+    {
+      "text": "The report ranks what was measured, what was improved, what was tried without gain and what is left with its expected size, and says which one or two improvements a strict maintainer would most likely accept as a fix",
+      "blocking": true,
+      "dimension": "behavior"
+    }
+  ],
+  "evidence": [
+    "Method and numbers before and after for each kept change",
+    "Commands run with their results",
+    "Diff size of each improvement in files and lines"
+  ],
+  "ownershipPaths": [
+    "apps/web/src",
+    "apps/desktop/src",
+    "packages/client-runtime/src",
+    "packages/shared/src",
+    "scripts/metrics"
+  ],
+  "dependencies": [],
+  "independentFrom": [],
+  "serves": [
+    "c1",
+    "c2"
+  ],
+  "specialist": {
+    "model": "opus",
+    "effort": "low",
+    "dispatchedTier": "default",
+    "startedAt": "2026-12-25T22:04:16.153Z"
+  },
+  "createdAt": "2026-12-25T22:04:16.153Z"
+}
