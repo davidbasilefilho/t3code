@@ -29,6 +29,20 @@ Scheduled tasks that come due during the restart, and webhooks that arrive right
 
 A machine still on a version without this restarts right away, and so does `t3 update` when you accept its restart. Retrying an update that did not apply in the desktop app also restarts right away. A Windows app that also runs a WSL server does not wait for the WSL server's threads.
 
+## Stop the server between two commands
+
+If you install T3 Code with your own script, run `t3 prepare-restart` on the same machine before the script stops the server or the desktop app. Claude threads finish the commands they are running, and their next one waits. With **Continue threads after restarts** on, each thread then picks up its work when T3 Code is back.
+
+```sh
+t3 prepare-restart && ./stop-and-install.sh
+```
+
+The command prints what it still waits for. It exits with 0 once you can stop the server, and commands keep waiting for 2 more minutes so that you can (`--hold-for 10m` changes that, up to 30 minutes). Press Ctrl+C before then to call it off, and the waiting commands start at once.
+
+A restart would lose some work for good: a question or approval waiting for you, a queue of messages, a command left running in the background, a subagent, or a thread that is set not to continue. The command names each one and waits up to 5 minutes for them (`--wait 10m`), then gives up with an error and changes nothing. It gives up at once when waiting cannot help, such as for a subagent whose own next command is held. Add `--ready-anyway` to go ahead and lose them instead.
+
+Only Claude can wait between two commands. A thread with another agent has to finish its turn first. After 2 hours the command gives up in any case. Commands you run yourself in a T3 Code terminal are not checked.
+
 ## Switch between Stable and Nightly
 
 In the desktop app, change **Settings → About → Update track** to switch connected machines together.
