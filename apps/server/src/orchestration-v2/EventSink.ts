@@ -962,6 +962,7 @@ const layerBase: Layer.Layer<
         statements.push(...(position?.writes ?? []));
         insertIndexes.push(statements.length);
         statements.push(insert.statement, ...projections);
+        if (insert.deleteReplaced !== undefined) statements.push(insert.deleteReplaced);
       }
       const providerBatch = yield* ProjectionStore.ProviderBatchProjectionState;
       if (providerBatch === undefined) statements.push(yield* ProjectionStore.finishProgress(sql));
@@ -1165,7 +1166,10 @@ const layerBase: Layer.Layer<
               prefix: position?.writes ?? [],
               insert: insert.statement,
               payloadLength: insert.payloadJson.length,
-              projections,
+              projections:
+                insert.deleteReplaced === undefined
+                  ? projections
+                  : [...projections, insert.deleteReplaced],
             }),
             [event.threadId],
           );
