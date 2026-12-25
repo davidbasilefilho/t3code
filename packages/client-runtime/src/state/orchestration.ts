@@ -256,6 +256,10 @@ export function createOrchestrationEnvironmentAtoms<R, E>(
       staleTimeMs: 0,
       idleTtlMs: 0,
     }),
+    prepareTurn: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:orchestration:prepare-turn",
+      tag: ORCHESTRATION_V2_WS_METHODS.prepareTurn,
+    }),
     stopWorkflow: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:orchestration:stop-workflow",
       tag: ORCHESTRATION_V2_WS_METHODS.stopWorkflow,
