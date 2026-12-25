@@ -500,6 +500,7 @@ const CLAUDE_SUBAGENT_TRANSCRIPT_POLL = "1 second";
 const CLAUDE_SUBAGENT_TRANSCRIPT_LOCATE_ATTEMPTS = 10;
 // Claude Code can take about three seconds to register a shell as a movable task.
 const STEER_TOOL_GRACE_MS = 3_000;
+const STEER_THOUGHT_GRACE = "3 seconds";
 const STEER_MOVE_RETRY_WINDOW = "15 seconds";
 // How long a Stop waits for the CLI to exit before the user is offered Force stop.
 const CLAUDE_STOP_CONFIRM_TIMEOUT_MS = 10_000;
@@ -2353,6 +2354,21 @@ export const makeClaudeQueryRunner = (
 
       const failedStdio = () =>
         Array.from(routes?.values() ?? []).flatMap((route) => (route.failed() ? [route.name] : []));
+      const interruptQuery = Effect.tryPromise({
+        try: () => queryRuntime.interrupt(),
+        catch: (cause) => queryRunnerError(cause, "interrupt"),
+      }).pipe(
+        Effect.tap(() =>
+          logProtocolEvent({
+            direction: "outgoing",
+            stage: "decoded",
+            payload: {
+              type: "query.interrupt",
+            },
+          }),
+        ),
+      );
+
       return {
         ...(stdio && { failedStdio, lostStdioRoute: stdio.lostStdioRoute }),
         timedOutMcpServers,
@@ -2668,25 +2684,14 @@ export const makeClaudeQueryRunner = (
           Effect.map(({ state }) => state.rules),
           Effect.mapError((cause) => queryRunnerError(cause, "listPermissionRules")),
         ),
-        interrupt: Effect.tryPromise({
-          try: () => {
-            stopped = true;
-            return queryRuntime.interrupt();
-          },
-          catch: (cause) => queryRunnerError(cause, "interrupt"),
+        interrupt: Effect.suspend(() => {
+          stopped = true;
+          return interruptQuery;
         }).pipe(
           // Rejected, so the CLI goes on and a later close is no Stop.
           Effect.tapError(() => Effect.sync(() => (stopped = false))),
-          Effect.tap(() =>
-            logProtocolEvent({
-              direction: "outgoing",
-              stage: "decoded",
-              payload: {
-                type: "query.interrupt",
-              },
-            }),
-          ),
         ),
+        cutReply: interruptQuery,
         // A job started since the last poll is recorded before the CLI is told to exit.
         close: Effect.suspend(() => {
           stopper.beginTeardown();
@@ -3031,10 +3036,10 @@ const CLAUDE_BACKGROUND_WAIT_INSTRUCTIONS = `
 To wait for background work (not dev servers), call \`t3_background_wait\` before your turn ends. If only the user can end it (sign-in), add \`needsUserAction: true\`.
 `;
 
-// Claude Code words every `Query.backgroundTasks` move as the user's, and only T3 calls it.
+// Claude Code words every `Query.backgroundTasks` move, and a cut reply, as the user's.
 const CLAUDE_BACKGROUND_MOVE_INSTRUCTIONS = `
 
-"Manually backgrounded by user" means T3 Code moved it to deliver a message, not the user.`;
+"Manually backgrounded by user" means T3 Code moved it to deliver a message, not the user. "[Request interrupted by user]" before a new message means T3 Code cut your thinking short to deliver it: act on the message, then go on with the work you were doing unless it changes or stops that work.`;
 
 const isCallSkippedForSteer = (
   context: ActiveClaudeTurnContext | null,
@@ -11984,6 +11989,32 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
           }
         });
 
+        // Claude reads a steer only between two requests, so a long thought holds it back. Nothing but
+        // that thought is lost: a reply with text or a tool call is left to end.
+        const cutThoughtForSteer = Effect.fnUntraced(function* (
+          context: ActiveClaudeTurnContext,
+          live: ClaudeLiveQueryContext,
+          steerUuid: string,
+        ) {
+          yield* Effect.sleep(STEER_THOUGHT_GRACE);
+          const { messageId, streamBlocks } = context.reasoning;
+          if (
+            !context.pendingSteers.has(steerUuid) ||
+            context.steersClosed ||
+            live.stopping ||
+            (yield* Ref.get(activeTurn)) !== context ||
+            (yield* Ref.get(queryContext)) !== live ||
+            (yield* Ref.get(interruptedTurns)).has(context.providerTurnId) ||
+            messageId === null ||
+            streamBlocks.size === 0 ||
+            context.assistant.nextBlockIndex.has(messageId) ||
+            context.unresolvedToolUseBatches.size > 0
+          ) {
+            return;
+          }
+          yield* live.query.cutReply;
+        });
+
         const markSteersAccepted = Effect.fnUntraced(function* (
           context: ActiveClaudeTurnContext,
           message: SDKMessage,
@@ -18416,6 +18447,14 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               ),
             );
             yield* scheduleSteerBackgroundMoves(currentTurn, existing);
+            if (currentTurn.pendingSteers.get(steerUuid)?.direct) {
+              yield* cutThoughtForSteer(currentTurn, existing, steerUuid).pipe(
+                Effect.catch((cause) =>
+                  Effect.logWarning("orchestration-v2.claude-steer-cut-thought-failed", { cause }),
+                ),
+                Effect.forkIn(sessionScope),
+              );
+            }
           },
           (effect, turnInput) =>
             effect.pipe(

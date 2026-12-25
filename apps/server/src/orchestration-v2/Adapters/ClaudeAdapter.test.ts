@@ -4896,6 +4896,44 @@ describe("ClaudeAdapter skills, steering & model/selection updates", () => {
     }).pipe(Effect.provide(layerAdapterTest)),
   );
 
+  it.effect("cuts a long thought short for a person's message, never a reply under way", () =>
+    Effect.gen(function* () {
+      const cutsAfterSteer = Effect.fnUntraced(function* (
+        source: "web" | "server",
+        block: "thinking" | "text",
+      ) {
+        const h = yield* makeClaudeHarness();
+        const turn = yield* h.startTurn("Find the leak.");
+        yield* h.claude.emitAll([
+          F.streamDelta({ type: "message_start", message: { id: "msg-long-thought" } }),
+          F.streamDelta({
+            type: "content_block_start",
+            index: 0,
+            content_block: { type: "thinking", thinking: "" },
+          }),
+        ]);
+        yield* h.steerTurn(turn, "Look at the cache first.", { creationSource: source });
+        yield* TestClock.adjust("2 seconds");
+        assert.equal(h.claude.replyCuts(), 0);
+        if (block === "text") {
+          yield* h.claude.emitAndWait(
+            F.streamDelta({
+              type: "content_block_start",
+              index: 1,
+              content_block: { type: "text", text: "" },
+            }),
+          );
+        }
+        yield* TestClock.adjust("10 seconds");
+        assert.equal(h.claude.interrupts(), 0);
+        return h.claude.replyCuts();
+      }, Effect.scoped);
+      assert.equal(yield* cutsAfterSteer("web", "thinking"), 1);
+      assert.equal(yield* cutsAfterSteer("web", "text"), 0);
+      assert.equal(yield* cutsAfterSteer("server", "thinking"), 0);
+    }).pipe(Effect.provide(layerAdapterTest)),
+  );
+
   // regression: #60307 Claude Code starts the next call of a batch as soon as one moves to the background
   it.effect("delivers a person's message mid-batch without starting its later calls", () =>
     Effect.gen(function* () {
