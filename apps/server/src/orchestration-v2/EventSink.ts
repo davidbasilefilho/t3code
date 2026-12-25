@@ -916,7 +916,10 @@ const layerBase: Layer.Layer<
               prefix: position?.writes ?? [],
               insert: insert.statement,
               payloadLength: insert.payloadJson.length,
-              projections,
+              projections:
+                insert.deleteReplaced === undefined
+                  ? projections
+                  : [...projections, insert.deleteReplaced],
             }),
             [event.threadId],
           );

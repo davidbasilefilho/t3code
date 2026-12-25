@@ -84,7 +84,7 @@ layer("OrchestrationEventStore", (it) => {
     }),
   );
 
-  it.effect("stores an unchanged subagent prompt once and replays it on every update", () =>
+  it.effect("stores an unchanged subagent prompt once and replays it on the newest update", () =>
     Effect.gen(function* () {
       const store = yield* OrchestrationEventStore.OrchestrationEventStore;
       const sql = yield* SqlClient.SqlClient;
@@ -157,15 +157,17 @@ layer("OrchestrationEventStore", (it) => {
           },
         }) satisfies OrchestrationV2DomainEvent;
       const events = [
-        subagent(0, "Reading files"),
-        item(0, "Reading files"),
-        subagent(1, "Running tests"),
-        item(1, "Running tests"),
-        subagent(2, "Writing report"),
-        item(2, "Writing report"),
-        subagent(3, "Retrying", "Audit again."),
-        item(3, "Retrying", "Audit again."),
+        subagent(0, "Starting", "Audit."),
+        item(0, "Starting", "Audit."),
+        subagent(1, "Reading files"),
+        item(1, "Reading files"),
+        subagent(2, "Running tests"),
+        item(2, "Running tests"),
+        subagent(3, "Writing report"),
+        item(3, "Writing report"),
       ];
+      // The rows between go once a newer one is stored, except those whose prompt it borrows.
+      const kept = events.filter(({ payload }) => payload.progress !== "Running tests");
       yield* store.appendAgentEvents({ events });
 
       const stored = yield* sql<{ readonly payload_json: string }>`
@@ -174,14 +176,14 @@ layer("OrchestrationEventStore", (it) => {
       `;
       assert.deepEqual(
         stored.map((row) => row.payload_json.includes(prompt)),
-        [true, true, false, false, false, false, false, false],
+        [false, false, true, true, false, false],
       );
       const replayed = yield* store
         .readAgentEvents({ threadId, afterSequence })
         .pipe(Stream.runCollect);
       assert.deepEqual(
         replayed.map((entry) => entry.event),
-        events,
+        kept,
       );
       const stats = yield* store.getAgentReplayStats({
         threadId,
@@ -189,12 +191,12 @@ layer("OrchestrationEventStore", (it) => {
         throughSequence: yield* store.latestApplicationSequence,
         maxEvents: events.length,
       });
-      assert.isAbove(stats.rawPayloadBytes, prompt.length * 6);
+      assert.isAbove(stats.rawPayloadBytes, prompt.length * 4);
       const applicationStats = yield* store.getReplayStats({
         afterSequence,
         throughSequence: yield* store.latestApplicationSequence,
       });
-      assert.isAbove(applicationStats.rawPayloadBytes, prompt.length * 6);
+      assert.isAbove(applicationStats.rawPayloadBytes, prompt.length * 4);
     }),
   );
 
