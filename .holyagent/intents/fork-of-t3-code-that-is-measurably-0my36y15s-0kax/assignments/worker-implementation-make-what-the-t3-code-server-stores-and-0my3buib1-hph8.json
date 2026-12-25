@@ -9,7 +9,7 @@
   },
   "slug": "make-what-the-t3-code-server-stores-and",
   "objective": "Make what the T3 Code server stores and processes for each agent event cost clearly less: writes, database growth, projections, and loading long threads, on real heavy use with several agent sessions all day. The goal is every part of that path that costs time, disk or memory, not only the findings here. Findings so far, to check: about two days of use gave a 292 MB database, 148 MB of it orchestration events; 67 MB of those are 27,842 turn-item.updated events, of which 14,124 events (43.5 MB) describe only 3,918 command_execution items, so full items look stored again on each update; the write-ahead log reached 45 MB; the index and projection copies add to it.",
-  "state": "Running",
+  "state": "Cancelled",
   "scope": [],
   "constraints": [
     "tem muita tool call demorando / mas o hillclimb é pra cobrir tudo / em cada parte do projeto / inclusive requests para servidores na internet e tals e tudo / separe os prs corretamente",
@@ -74,7 +74,17 @@
     "kind": "writer",
     "dispatchedTier": "default",
     "raiseReason": "Open-ended performance target with no known approach and trade-offs across components",
-    "startedAt": "2026-12-25T18:31:47.245Z"
+    "startedAt": "2026-12-25T18:31:47.245Z",
+    "finishedAt": "2026-12-25T18:41:13.255Z"
+  },
+  "result": "stopped",
+  "usage": {
+    "input": 64,
+    "cacheRead": 7100225,
+    "cacheWrite": 354482,
+    "output": 42279,
+    "calls": 32,
+    "apiEquivalentUsd": 4.038291
   },
   "createdAt": "2026-12-25T18:31:47.245Z"
 }
