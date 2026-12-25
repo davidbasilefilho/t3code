@@ -7,6 +7,7 @@ import type {
   Query as ClaudeQuery,
   SDKMessage,
   SDKUserMessage,
+  SpawnedProcess,
 } from "@anthropic-ai/claude-agent-sdk";
 import type { ThreadId } from "@t3tools/contracts/baseSchemas";
 import type {
@@ -183,6 +184,7 @@ export interface ClaudeAgentSdkQueryOpenInput {
   readonly resume?: true;
   /** A helper process beside the thread's agent: Force stop and OOM reports keep the agent's. */
   readonly untracked?: true;
+  readonly onSpawn?: (cli: Pick<SpawnedProcess, "kill">) => void;
   readonly options: ClaudeAgentSdkQueryOptions;
   readonly threadId: ThreadId;
   readonly providerSessionId: OrchestrationV2ProviderSession["id"];
