@@ -59,6 +59,7 @@ import { ClaudeToolHold } from "./claudeToolHold.ts";
 import { imageMimeTypeFromBytes } from "@t3tools/shared/image";
 import { viewedImagePreviewPath } from "@t3tools/shared/mediaPreview";
 import { pastedUrl } from "@t3tools/shared/oauthCallback";
+import { attachClearMoveNoticeHook } from "./claudeMoveNotice.ts";
 import {
   addClaudeLedgerUsage,
   claudeLedgerDelta,
@@ -17987,6 +17988,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             ...(toolSearchOverride === undefined ? {} : { toolSearchOverride }),
             claudeInChrome,
           });
+          attachClearMoveNoticeHook(queryOptions, () => Ref.getUnsafe(activeTurn)?.movedForSteer);
           if (shouldResume) {
             yield* adoptClaudeSessionTaskList({
               environment: adapterOptions.environment,
