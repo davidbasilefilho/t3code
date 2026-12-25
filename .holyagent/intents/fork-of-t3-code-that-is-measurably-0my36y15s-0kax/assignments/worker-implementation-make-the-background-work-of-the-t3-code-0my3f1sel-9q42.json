@@ -70,6 +70,7 @@
     "c2"
   ],
   "specialist": {
+    "agentId": "aacbbd1743c459453",
     "model": "opus",
     "effort": "low",
     "dispatchedTier": "default",
