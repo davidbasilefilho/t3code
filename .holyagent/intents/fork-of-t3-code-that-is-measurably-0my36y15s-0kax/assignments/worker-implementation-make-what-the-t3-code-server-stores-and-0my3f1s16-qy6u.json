@@ -68,6 +68,7 @@
     "c2"
   ],
   "specialist": {
+    "agentId": "a06cab5f4c8e15036",
     "model": "opus",
     "effort": "low",
     "dispatchedTier": "default",
