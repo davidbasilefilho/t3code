@@ -87,6 +87,7 @@ import {
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
+import { orchestrationEnvironment } from "../../state/orchestration";
 import { projectEnvironment } from "../../state/projects";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -364,6 +365,7 @@ import {
 } from "@t3tools/client-runtime/state/composer-dispatch";
 import type { AttachmentAddition } from "@t3tools/client-runtime/state/attachments";
 import { parseCodexFeedbackCommand } from "@t3tools/client-runtime/state/threads";
+import { prepareTurnWhileWriting } from "@t3tools/client-runtime/state/turn-preparation";
 import {
   providerSkillHasFile,
   providerSkillInstructions,
@@ -2182,8 +2184,18 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       return;
     }
     onTypingGuardDraftChange();
-    if (textChanged) props.onPromptEdit();
-    if (textChanged) pendingPromptHistoryRef.current = null;
+    if (textChanged) {
+      props.onPromptEdit();
+      pendingPromptHistoryRef.current = null;
+      if (activeThread?.latestRun) {
+        prepareTurnWhileWriting(appAtomRegistry, orchestrationEnvironment.prepareTurn, {
+          environmentId,
+          threadId: activeThread.id,
+          serverConfig: appAtomRegistry.get(serverEnvironment.configValueAtom(environmentId)),
+          draft: nextPrompt,
+        });
+      }
+    }
     promptRef.current = nextPrompt;
     setPrompt(nextPrompt);
     if (promptHistoryPositionRef.current?.position.recalled !== nextPrompt) {
