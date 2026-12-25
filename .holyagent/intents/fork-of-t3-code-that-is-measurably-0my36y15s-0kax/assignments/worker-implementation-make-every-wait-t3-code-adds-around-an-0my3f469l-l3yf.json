@@ -1,0 +1,77 @@
+{
+  "id": "assignment-0my3f469l-l3yf",
+  "intentId": "intent-0my36y15s-0kax",
+  "intentRevision": 1,
+  "roleTask": "Worker.implementation",
+  "role": {
+    "name": "optimizer of tool calls, message delivery and turn start",
+    "kind": "writer"
+  },
+  "slug": "make-every-wait-t3-code-adds-around-an",
+  "objective": "Make every wait T3 Code adds around an agent's turn clearly shorter, for all providers it supports and Claude first: from the user's message to the first word, from a tool call the model makes to its start, from its end to the next step, T3 Code's own MCP tools, and the delivery of a message the user sends while the agent works. The goal is every such wait, not only the findings here. Case the user just reported: his message showed 'Steer, waiting to be read' for over half a minute. The agent had made two calls in one message, a shell command that slept 60 s and then a T3 Code tool call. scheduleSteerBackgroundMoves in ClaudeAdapter.ts moves a running command to the background to deliver a message, but gives up when a later call of the same batch exists (hasLaterCallInBatch), because that call would start before the command it may depend on ends. An idea to check: move it anyway and answer the later calls of the batch, through the PreToolUse hook, with a plain note that they did not run because the user wrote, so the model reads the message and decides again. The hook is in this branch (claudeToolHold.ts). Also from real use: of 1,146 s shown on T3 Code's own tool calls, 806 s were spent waiting behind another call of the same message, and the interface shows a waiting call as running and counts the wait as its time; the PreToolUse hook fires when a call really starts, so the true start could be recorded and shown. T3 Code's own MCP server answers in 12.6 ms (median). Storage, processes and git, interface rendering and requests to the internet belong to other assignments.",
+  "state": "Running",
+  "scope": [],
+  "constraints": [
+    "tem muita tool call demorando / mas o hillclimb é pra cobrir tudo / em cada parte do projeto / inclusive requests para servidores na internet e tals e tudo / separe os prs corretamente",
+    "Never write to the user's real T3 Code data folder, never start a server on it, and never stop or restart the running T3 Code. Tests and measurements use their own data",
+    "Real data holds conversations, paths and personal data. Only numbers and generic descriptions go into code, tests, commits and reports",
+    "A sum by span name mostly shows subscriptions that stay open; separate those from real work, and separate a command's own time from what T3 Code adds",
+    "Never end a process found by name or pattern, only one you started, by its recorded id",
+    "Never start a nested desktop compositor: it can end the user's session",
+    "Nada de sudo, driver ou ajuste do sistema",
+    "Run no repository-wide test suite; run the tests of what changed and `vp run check <paths>`, one at a time and at low priority, because the user works on this machine",
+    "No database migration and no change that stops the official build of the same version from opening the database"
+  ],
+  "criteria": [
+    {
+      "text": "The user's message is read promptly when the agent runs a batch of calls whose first is a long command, no call of that batch runs out of order or twice, and a test with the adapter's existing fakes fails without the change. The other waits around a turn are measured, and the largest that T3 Code adds are reduced or shown not to be reducible safely",
+      "blocking": true,
+      "dimension": "behavior"
+    },
+    {
+      "text": "Every kept change has a before and after measurement of the same workload under the same conditions, repeated enough to tell the gain from noise. A change whose gain cannot be told from noise is undone and listed as tried",
+      "blocking": true,
+      "dimension": "behavior"
+    },
+    {
+      "text": "No behavior the user sees is lost: nothing dropped, delayed noticeably or shown stale, and recovery after a crash or restart keeps working. The existing tests of every changed part pass, and new tests cover only breaks nothing else would notice (docs/internals/15_testing.md)",
+      "blocking": true,
+      "dimension": "regressions"
+    },
+    {
+      "text": "Each improvement is its own small diff that applies on its own or names the one it needs, sits beside existing code instead of reshaping it, and could be offered to the original project as one bug fix. Check open and merged upstream pull requests for the same problem first and name any found, because helping an existing one is preferred",
+      "blocking": true,
+      "dimension": "scope"
+    },
+    {
+      "text": "The report ranks what was measured, what was improved, what was tried without gain and what is left with its expected size, and says which one or two improvements a strict maintainer would most likely accept as a fix",
+      "blocking": true,
+      "dimension": "behavior"
+    }
+  ],
+  "evidence": [
+    "Method and numbers before and after for each kept change",
+    "Commands run with their results",
+    "Diff size of each improvement in files and lines"
+  ],
+  "ownershipPaths": [
+    "apps/server/src",
+    "packages/contracts/src",
+    "packages/client-runtime/src",
+    "packages/shared/src",
+    "apps/web/src"
+  ],
+  "dependencies": [],
+  "independentFrom": [],
+  "serves": [
+    "c1",
+    "c2"
+  ],
+  "specialist": {
+    "model": "opus",
+    "effort": "low",
+    "dispatchedTier": "default",
+    "startedAt": "2026-12-25T20:03:17.050Z"
+  },
+  "createdAt": "2026-12-25T20:03:17.050Z"
+}
