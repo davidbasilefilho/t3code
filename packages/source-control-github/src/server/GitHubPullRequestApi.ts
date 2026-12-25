@@ -19,6 +19,7 @@ import * as Clock from "effect/Clock";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Equal from "effect/Equal";
+import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -774,6 +775,8 @@ export class GitHubPullRequestApi extends Context.Service<
       readonly headBranch: string;
       readonly headRepositoryOwner: string;
       readonly isCrossRepository: boolean;
+      /** A run is known to wait on this head, so the lookups it takes can start together. */
+      readonly awaitingApproval?: boolean;
     }) => Effect.Effect<ReadonlyArray<GitHubWorkflowRunApproval>, GitHubPullRequestApiError>;
 
     /** The head's workflow runs that have not finished: `runs` when already read, or the latest 100. */
@@ -2433,6 +2436,9 @@ export const make = Effect.gen(function* () {
 
   const listWorkflowRunsRequiringApproval: GitHubPullRequestApi["Service"]["listWorkflowRunsRequiringApproval"] =
     Effect.fn("GitHubPullRequestApi.listWorkflowRunsRequiringApproval")(function* (input) {
+      const headsRead = input.awaitingApproval
+        ? yield* Effect.forkChild(listHeadsByBranch(input))
+        : undefined;
       const runs = yield* listActionRequiredRuns(input);
       if (runs.length > workflowApprovalLimit) {
         return yield* new GitHubWorkflowApprovalRefusedError({
@@ -2457,7 +2463,9 @@ export const make = Effect.gen(function* () {
       );
       if (candidates.length === 0) return [];
 
-      const { heads, truncated } = yield* listHeadsByBranch(input);
+      const { heads, truncated } = yield* headsRead === undefined
+        ? listHeadsByBranch(input)
+        : Fiber.join(headsRead);
       if (truncated || heads.length > workflowApprovalLimit) {
         return yield* new GitHubWorkflowApprovalRefusedError({
           cwd: input.cwd,
