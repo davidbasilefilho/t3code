@@ -36,6 +36,10 @@ import * as Stream from "effect/Stream";
 
 import { replayAndBufferProjectedLiveEvents } from "../orchestration-v2/LiveStreamBudget.ts";
 import { makeShellChangeLog, type ShellChanges } from "../orchestration-v2/ShellChangeLog.ts";
+import {
+  logsToolItemForWire,
+  projectDomainEventForWire,
+} from "../orchestration-v2/WireProjection.ts";
 
 import {
   toPersistenceDecodeError,
@@ -75,6 +79,7 @@ export class OrchestrationEventStore extends Context.Service<
           readonly sequence: number;
           readonly ordinal?: number;
         }>;
+        /** The whole payload, which the event row keeps only when `logsToolItemForWire` is false. */
         readonly payloadJson: string;
       },
       OrchestrationEventStoreError
@@ -626,13 +631,18 @@ const makeEventStore = Effect.gen(function* () {
   // Encoding and inserts share the enclosing append span. A repeated prompt needs its
   // preceding insert's sequence before it can refer to that anchor.
   const prepareInsert = Effect.fnUntraced(function* (
-    event: OrchestrationV2DomainEvent,
+    input: OrchestrationV2DomainEvent,
     commandId: CommandId | undefined,
     prompts: Set<string> | undefined,
     ordinal?: Statement.Fragment,
     skipUnchangedNode = false,
     decoded = false,
   ) {
+    // A command's own events are read back whole.
+    const event =
+      commandId === undefined && logsToolItemForWire(input)
+        ? projectDomainEventForWire(input)
+        : input;
     const subagent =
       event.type === "subagent.updated"
         ? event.payload
@@ -721,7 +731,7 @@ const makeEventStore = Effect.gen(function* () {
           : sql`, json_type(payload_json, '$.promptSequence') IS NULL AS stores_full_prompt`
       }
     `;
-    return { statement, promptKey, hint, event, payloadJson };
+    return { statement, promptKey, hint, event: input, payloadJson };
   });
 
   const appendAgentEvents: OrchestrationEventStore["Service"]["appendAgentEvents"] =
@@ -1000,14 +1010,18 @@ const makeEventStore = Effect.gen(function* () {
     appendProjectEvent,
     prepareProgressInsert: Effect.fnUntraced(
       function* (event, ordinal, skipUnchangedNode, decoded = false) {
-        return (yield* prepareInsert(
+        const asDecoded = decoded && encodesAsDecoded(event);
+        const insert = (yield* prepareInsert(
           event,
           undefined,
           undefined,
           ordinal,
           skipUnchangedNode,
-          decoded && encodesAsDecoded(event),
+          asDecoded,
         ))!;
+        if (!logsToolItemForWire(event)) return insert;
+        const { payload } = asDecoded ? event : yield* encodeV2EventJson(event);
+        return { ...insert, payloadJson: yield* encodeJson(payload) };
       },
       Effect.mapError(toPersistenceDecodeError("OrchestrationEventStore.prepareProgressInsert")),
     ),
