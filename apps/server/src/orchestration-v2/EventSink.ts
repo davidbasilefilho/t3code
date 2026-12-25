@@ -1019,6 +1019,34 @@ const layerBase: Layer.Layer<
       length: number;
       readonly done: Deferred.Deferred<ReadonlyArray<ProgressResult>, SqlError.SqlError>;
     }
+    const executeProgress = (
+      batch: SqlClient.SqlClient["batch"],
+      writes: ReadonlyArray<ProgressWrite>,
+      highWater?: Statement.Statement<unknown>,
+    ) => {
+      const statements: Statement.Statement<unknown>[] = [];
+      const rows: number[] = [];
+      for (const write of writes) {
+        statements.push(...write.prefix);
+        rows.push(statements.length);
+        statements.push(write.insert);
+        statements.push(...write.projections);
+      }
+      if (highWater !== undefined) statements.push(highWater);
+      return batch(statements).pipe(
+        Effect.map((results) =>
+          writes.map(({ event }, i) => {
+            const row = results[rows[i]!]![0] as { sequence: number; ordinal?: number } | undefined;
+            if (!row) return undefined;
+            const normalized =
+              event.type === "turn-item.updated" && row.ordinal !== undefined
+                ? { ...event, payload: { ...event.payload, ordinal: row.ordinal } }
+                : event;
+            return { sequence: row.sequence, commandId: null, event: normalized };
+          }),
+        ),
+      );
+    };
     let waiting: ProgressGroup | undefined;
     const commitProgress = (group: ProgressGroup) =>
       publishInOrder(
@@ -1027,32 +1055,8 @@ const layerBase: Layer.Layer<
             Effect.gen(function* () {
               if (waiting === group) waiting = undefined;
               const highWater = yield* ProjectionStore.finishProgress(sql);
-              const execute = (writes: ProgressWrite[]) => {
-                const statements: Statement.Statement<unknown>[] = [];
-                const rows: number[] = [];
-                for (const write of writes) {
-                  statements.push(...write.prefix);
-                  rows.push(statements.length);
-                  statements.push(write.insert);
-                  statements.push(...write.projections);
-                }
-                statements.push(highWater);
-                return batch(statements).pipe(
-                  Effect.map((results) =>
-                    writes.map(({ event }, i) => {
-                      const row = results[rows[i]!]![0] as
-                        | { sequence: number; ordinal?: number }
-                        | undefined;
-                      if (!row) return undefined;
-                      const normalized =
-                        event.type === "turn-item.updated" && row.ordinal !== undefined
-                          ? { ...event, payload: { ...event.payload, ordinal: row.ordinal } }
-                          : event;
-                      return { sequence: row.sequence, commandId: null, event: normalized };
-                    }),
-                  ),
-                );
-              };
+              const execute = (writes: ProgressWrite[]) =>
+                executeProgress(batch, writes, highWater);
               yield* takeLane;
               // Only a definite constraint rollback is safe to retry. Keep the writer
               // until every member settles so a newer snapshot cannot overtake it.
@@ -1084,6 +1088,17 @@ const layerBase: Layer.Layer<
     // Only join writes already waiting for SQLite. A large group wakes every
     // producer in the same event loop turn, delaying interactive commands.
     const writeProgress = Effect.fnUntraced(function* (write: ProgressWrite) {
+      const batch = yield* CurrentProviderBatch;
+      if (batch !== undefined) {
+        // The provider batch owns the transaction, the high-water mark and the publication.
+        const committed = (yield* executeProgress(sql.batch, [write]))[0];
+        if (committed !== undefined) {
+          batch.projection.projectedSequence = committed.sequence;
+          batch.publish.push(publishStoredEvents([committed], []));
+          return [committed];
+        }
+        return [];
+      }
       let group = waiting;
       if (!group || group.writes.length >= 16 || group.length + write.payloadLength > 256 * 1024) {
         group = { writes: [], length: 0, done: Deferred.makeUnsafe() };
@@ -1119,7 +1134,6 @@ const layerBase: Layer.Layer<
       const event = input.events[0];
       const prepareInsert = eventStore.prepareProgressInsert;
       if (
-        batch === undefined &&
         event !== undefined &&
         input.events.length === 1 &&
         input.effects.length === 0 &&
@@ -1128,7 +1142,7 @@ const layerBase: Layer.Layer<
         input.commandId === undefined &&
         input.unlessNativeThreadOwned === undefined &&
         prepareInsert &&
-        Option.isNone(yield* Effect.serviceOption(sql.transactionService))
+        (batch !== undefined || Option.isNone(yield* Effect.serviceOption(sql.transactionService)))
       ) {
         const position =
           event.type === "turn-item.updated" &&
@@ -1160,7 +1174,11 @@ const layerBase: Layer.Layer<
             insert.payloadJson,
             position?.ordinal,
           );
-          return yield* coordinator.barrier(
+          const runProgress =
+            batch === undefined
+              ? coordinator.barrier
+              : <A, E, R>(effect: Effect.Effect<A, E, R>) => effect;
+          return yield* runProgress(
             writeProgress({
               event,
               prefix: position?.writes ?? [],
