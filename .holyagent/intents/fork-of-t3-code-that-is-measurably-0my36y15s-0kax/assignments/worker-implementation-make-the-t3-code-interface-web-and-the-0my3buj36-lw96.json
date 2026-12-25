@@ -1,0 +1,77 @@
+{
+  "id": "assignment-0my3buj36-lw96",
+  "intentId": "intent-0my36y15s-0kax",
+  "intentRevision": 1,
+  "roleTask": "Worker.implementation",
+  "role": {
+    "name": "optimizer of the interface",
+    "kind": "writer"
+  },
+  "slug": "make-the-t3-code-interface-web-and-the",
+  "objective": "Make the T3 Code interface (web and the desktop shell around it) cost clearly less and respond faster while several agent sessions stream: opening the app and a long thread, switching threads, streaming text and tool calls, typing, idle cost, memory and the data sent over the websocket. The goal is every part of the interface that costs the user time, processor, graphics or memory, not only the findings here. Findings so far, to check: the desktop renderer used 27 s of processor time and 280 MB in its first 284 s, about a tenth of a core, and the graphics process 17 s, with three sessions active. A comparison of the official and the patched build with scripts/metrics/web may already have results.",
+  "state": "Running",
+  "scope": [],
+  "constraints": [
+    "tem muita tool call demorando / mas o hillclimb é pra cobrir tudo / em cada parte do projeto / inclusive requests para servidores na internet e tals e tudo / separe os prs corretamente",
+    "Never write to the user's real T3 Code data folder, never start a server on it, and never stop or restart the running T3 Code. Tests and measurements use their own data",
+    "Real data holds conversations, paths and personal data. Only numbers and generic descriptions go into code, tests, commits and reports",
+    "A sum by span name mostly shows subscriptions that stay open; separate those from real work, and separate a command's own time from what T3 Code adds",
+    "Never end a process found by name or pattern, only one you started, by its recorded id",
+    "Never start a nested desktop compositor: it can end the user's session",
+    "Nada de sudo, driver ou ajuste do sistema",
+    "Run no repository-wide test suite; run the tests of what changed and `vp run check <paths>`, one at a time and at low priority, because the user works on this machine",
+    "No database migration and no change that stops the official build of the same version from opening the database"
+  ],
+  "criteria": [
+    {
+      "text": "Opening, thread switching, streaming, typing and idle cost are measured in a real browser engine on a long thread and several active ones, and the largest costs found are reduced or shown not to be reducible safely. Shared logic is fixed in packages/client-runtime so the mobile clients gain too",
+      "blocking": true,
+      "dimension": "behavior"
+    },
+    {
+      "text": "Every kept change has a before and after measurement of the same workload under the same conditions, repeated enough to tell the gain from noise. A change whose gain cannot be told from noise is undone and listed as tried",
+      "blocking": true,
+      "dimension": "behavior"
+    },
+    {
+      "text": "No behavior the user sees is lost: nothing dropped, delayed noticeably or shown stale, and recovery after a crash or restart keeps working. The existing tests of every changed part pass, and new tests cover only breaks nothing else would notice (docs/internals/15_testing.md)",
+      "blocking": true,
+      "dimension": "regressions"
+    },
+    {
+      "text": "Each improvement is its own small diff that applies on its own or names the one it needs, sits beside existing code instead of reshaping it, and could be offered to the original project as one bug fix. Check open and merged upstream pull requests for the same problem first and name any found, because helping an existing one is preferred",
+      "blocking": true,
+      "dimension": "scope"
+    },
+    {
+      "text": "The report ranks what was measured, what was improved, what was tried without gain and what is left with its expected size, and says which one or two improvements a strict maintainer would most likely accept as a fix",
+      "blocking": true,
+      "dimension": "behavior"
+    }
+  ],
+  "evidence": [
+    "Method and numbers before and after for each kept change",
+    "Commands run with their results",
+    "Diff size of each improvement in files and lines"
+  ],
+  "ownershipPaths": [
+    "apps/web/src",
+    "apps/desktop/src",
+    "packages/client-runtime/src",
+    "packages/shared/src",
+    "scripts/metrics"
+  ],
+  "dependencies": [],
+  "independentFrom": [],
+  "serves": [
+    "c1",
+    "c2"
+  ],
+  "specialist": {
+    "model": "opus",
+    "effort": "low",
+    "dispatchedTier": "default",
+    "startedAt": "2026-12-25T18:31:48.258Z"
+  },
+  "createdAt": "2026-12-25T18:31:48.258Z"
+}
