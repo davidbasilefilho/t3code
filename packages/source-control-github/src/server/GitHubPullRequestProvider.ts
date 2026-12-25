@@ -399,6 +399,7 @@ export const make = Effect.gen(function* () {
         headBranch: pullRequest.headBranch,
         headRepositoryOwner: pullRequest.headRepositoryOwner,
         isCrossRepository: pullRequest.isCrossRepository === true,
+        awaitingApproval: pullRequest.workflowRuns?.awaitingApproval === true,
       })
       .pipe(
         Effect.map((runs) => ({ runs, unavailable: false })),
