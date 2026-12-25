@@ -3430,6 +3430,16 @@ export const layerWithOptions = (
                 }),
               ),
             ),
+          ...(runtime.prepareTurn === undefined
+            ? {}
+            : {
+                prepareTurn: (input: ProviderAdapter.ProviderAdapterPrepareTurnInput) =>
+                  agentFeedbackMode.pipe(
+                    Effect.flatMap((agentFeedback) =>
+                      runtime.prepareTurn!({ ...input, agentFeedback }),
+                    ),
+                  ),
+              }),
           startTurn: (input) =>
             busyTurn(input, () =>
               prepareTextCache(input.message.attachments).pipe(
