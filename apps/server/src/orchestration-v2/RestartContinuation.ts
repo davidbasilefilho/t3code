@@ -14,6 +14,7 @@ import type {
   ProjectionRuntimeRecoveryState,
 } from "./ProjectionStore.ts";
 
+import * as AgentHolder from "../process/agentHolder.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { isNativeMaintenanceCommand } from "./CommandPolicy.ts";
 import * as ThreadManagementService from "./ThreadManagementService.ts";
@@ -97,6 +98,7 @@ export const restartStopRequested = Effect.fn("RestartContinuation.restartStopRe
 function hasOpenAwaitedWork(
   projection: Pick<ProjectionRuntimeRecoveryState, "runs" | "turnItems">,
   providerThread: ProjectionRuntimeRecoveryState["providerThreads"][number],
+  held: boolean,
 ): boolean {
   const openItem = projection.turnItems.some((item) => {
     if (item.status !== "pending" && item.status !== "running" && item.status !== "waiting")
@@ -110,15 +112,15 @@ function hasOpenAwaitedWork(
     const work = cancelledTurnItemWork(item);
     return (
       work !== undefined &&
-      isAwaitedWork(work) &&
+      (held || isAwaitedWork(work)) &&
       awaitingProviderThreadId(item, projection.runs) === providerThread.id
     );
   });
   return (
     openItem ||
     (providerThread.ownerNodeId === null &&
-      (providerThread.pendingBackgroundTasks ?? []).some((task) =>
-        isAwaitedWork(cancelledRosterTaskWork(task)),
+      (providerThread.pendingBackgroundTasks ?? []).some(
+        (task) => held || isAwaitedWork(cancelledRosterTaskWork(task)),
       ))
   );
 }
@@ -136,6 +138,8 @@ export function restartContinuationRun(
     | "turnItems"
   >,
   now: DateTime.Utc,
+  /** The thread's CLI outlives the server, so its question is still open and its work goes on. */
+  held = false,
 ): OrchestrationV2Run | undefined {
   const run = projection.runs.reduce<OrchestrationV2Run | undefined>(
     (latest, candidate) =>
@@ -151,7 +155,8 @@ export function restartContinuationRun(
     run.status === "starting" && run.restartContinuationOfRunId !== undefined;
   const settled = run.status === "completed" || run.status === "waiting";
   if (run.status !== "running" && !preparedContinuation && !settled) return;
-  if (restartContinuationBlocked(projection, run, now, settled)) return;
+  const blocked = restartContinuationBlockReason(projection, run, now, settled);
+  if (blocked !== undefined && !(held && blocked === "runtime-request")) return;
   const liveTurnRequired = !preparedContinuation && !settled;
   if (projection.thread.providerInstanceId !== run.providerInstanceId) return;
   const providerThread = projection.providerThreads.find(
@@ -181,7 +186,7 @@ export function restartContinuationRun(
     (!preparedContinuation && (session.status === "stopped" || session.status === "error"))
   )
     return;
-  if (settled) return hasOpenAwaitedWork(projection, providerThread) ? run : undefined;
+  if (settled) return hasOpenAwaitedWork(projection, providerThread, held) ? run : undefined;
   if (
     liveTurnRequired &&
     !projection.providerTurns.some(
@@ -209,6 +214,7 @@ export const continueRestartedRun = Effect.fn("RestartContinuation.continueResta
     const enabled = yield* settings.getSettings.pipe(Effect.orElseSucceed(() => null));
     if (!enabled) return yield* skip("settings-unavailable");
     const threads = yield* ThreadManagementService.ThreadManagementService;
+    const held = (yield* AgentHolder.AgentHolders)?.inherited.has(input.threadId) === true;
     const messageId = MessageId.make(`message:restart-continuation:${input.sourceRunId}`);
     const projection = yield* threads.getThreadRecords(
       input.threadId,
@@ -225,6 +231,7 @@ export const continueRestartedRun = Effect.fn("RestartContinuation.continueResta
     const source = projection.runs.find((run) => run.id === input.sourceRunId);
     if (!source) return yield* skip("source-not-found");
     if (
+      !held &&
       !isRestartContinuationSource(source, projection.providerTurns) &&
       !continuationFailedBeforePrompt(source, projection.providerTurns)
     )
@@ -235,7 +242,7 @@ export const continueRestartedRun = Effect.fn("RestartContinuation.continueResta
       yield* DateTime.now,
       isRestartNoteSource(source, projection.providerTurns),
     );
-    if (reason) return yield* skip(reason);
+    if (reason && !(held && reason === "runtime-request")) return yield* skip(reason);
     if (
       projection.runs.some(
         (run) =>
@@ -288,8 +295,9 @@ export const continueRestartedRun = Effect.fn("RestartContinuation.continueResta
       note.work.length === 0
         ? undefined
         : restartCancelledBackgroundWorkNote(note.work, input.cause);
-    const text =
-      noteText === undefined
+    const text = held
+      ? "T3 Code restarted. Claude kept working."
+      : noteText === undefined
         ? CONTINUE_PROMPT
         : note.settled
           ? noteText
@@ -304,8 +312,9 @@ export const continueRestartedRun = Effect.fn("RestartContinuation.continueResta
         notification: {
           source: { kind: "system" },
           outcome: "updated",
-          summary:
-            input.cause === "provider_exit"
+          summary: held
+            ? "T3 Code restarted and Claude kept working"
+            : input.cause === "provider_exit"
               ? "The agent runtime exited and stopped background work"
               : note.settled
                 ? "T3 Code restarted and stopped background work"
@@ -316,7 +325,8 @@ export const continueRestartedRun = Effect.fn("RestartContinuation.continueResta
         modelSelection: source.modelSelection,
         dispatchMode: { type: "start_immediately" },
         createdBy: "agent",
-        creationSource: "server",
+        // The adapter sends nothing for a "provider" message: it reads what the CLI already wrote.
+        creationSource: held ? "provider" : "server",
         restartContinuationOfRunId: input.sourceRunId,
       })
       .pipe(

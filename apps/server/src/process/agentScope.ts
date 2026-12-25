@@ -21,6 +21,7 @@ import * as Semaphore from "effect/Semaphore";
 
 import * as ServerConfig from "../config.ts";
 import * as ProcessRunner from "../processRunner.ts";
+import * as AgentHolder from "./agentHolder.ts";
 import * as ProviderProcesses from "./providerProcesses.ts";
 import { type WindowsKillJob, windowsKillJob } from "./windowsJob.ts";
 
@@ -179,6 +180,7 @@ export const make = Effect.gen(function* () {
   const hostEnvironment = yield* HostProcess.Environment;
   const { stateDir } = yield* ServerConfig.ServerConfig;
   const { hasOtherLiveOwner } = yield* ProviderProcesses.ProviderProcesses;
+  const holders = yield* AgentHolder.AgentHolders;
   const totalMemoryBytes = yield* HostProcess.TotalMemoryBytes;
   const ownedSlice = ownedAgentSlice(stateDir);
   const layerScope = yield* Effect.scope;
@@ -228,9 +230,20 @@ export const make = Effect.gen(function* () {
     const controlGroup = values.get("ControlGroup") ?? "";
     const events = controlGroup ? yield* readCgroupFile(controlGroup, "cgroup.events") : "";
     if (parseCgroupCounter(events, "populated") === 0) return;
+    // Stopping the slice would stop the agents this server takes over, so the others go by name.
+    const held = new Set([...(holders?.inherited.values() ?? [])].map(({ unit }) => unit));
+    const units =
+      held.size === 0
+        ? [ownedSlice]
+        : (yield* fileSystem
+            .readDirectory(path.join("/sys/fs/cgroup", controlGroup))
+            .pipe(Effect.orElseSucceed(() => []))).filter(
+            (name) => name.endsWith(".scope") && !held.has(name),
+          );
+    if (units.length === 0) return;
     yield* Effect.logWarning("Stopping agents left by a previous server", { slice: ownedSlice });
     const stopped = yield* runner
-      .run({ command: systemctl, args: ["--user", "stop", ownedSlice], timeout: "30 seconds" })
+      .run({ command: systemctl, args: ["--user", "stop", ...units], timeout: "30 seconds" })
       .pipe(Effect.option);
     if (stopped._tag === "None" || stopped.value.code !== 0) {
       yield* Effect.logWarning("Could not stop agents left by a previous server", {
@@ -728,6 +741,13 @@ export const make = Effect.gen(function* () {
         const owner = findByUnit(unit);
         if (owner !== undefined) owner[1].pid = pid;
       }),
+    adopt: Effect.fn("AgentScope.adopt")(function* (threadId, unit, pid) {
+      const scope = yield* systemd;
+      if (scope === undefined) return;
+      yield* track(scope.systemctl, threadId, unit);
+      const tracked = scopeByThread.get(threadId);
+      if (tracked !== undefined) tracked.pid = pid;
+    }),
     kill,
     controlGroups,
     clear,
@@ -737,4 +757,5 @@ export const make = Effect.gen(function* () {
 export const layer = Layer.effect(AgentScope, make).pipe(
   Layer.provide(ProcessRunner.layer),
   Layer.provideMerge(ProviderProcesses.layer),
+  Layer.provideMerge(AgentHolder.layer),
 );

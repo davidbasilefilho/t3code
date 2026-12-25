@@ -12,6 +12,7 @@ import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 
 import * as ServerConfig from "../config.ts";
+import * as AgentHolder from "./agentHolder.ts";
 import * as ProcessLauncher from "./ProcessLauncher.ts";
 
 const ProcessIdentity = Schema.Struct({
@@ -52,6 +53,8 @@ const make = Effect.gen(function* () {
   if (platform !== "linux") return { hasOtherLiveOwner: false };
   const { stateDir } = yield* ServerConfig.ServerConfig;
   const processLauncher = yield* ProcessLauncher.ProcessLauncher;
+  const holders = yield* AgentHolder.AgentHolders;
+  const held = new Set([...(holders?.inherited.values() ?? [])].map(({ pid }) => pid));
   const runSync = Effect.runSyncWith(yield* Effect.context<never>());
   const directory = NodePath.join(stateDir, "provider-processes");
   const hostname = NodeOS.hostname();
@@ -112,6 +115,11 @@ const make = Effect.gen(function* () {
     let survived = false;
     for (const survivor of record.processes) {
       if (survivor.pid === process.pid || !matches(survivor)) continue;
+      if (held.has(survivor.pid)) {
+        // Recorded as ours, so a later server without the holder still ends it.
+        writeRecord([survivor]);
+        continue;
+      }
       // Never infer ownership from argv, executable names, or group membership.
       // The starttime blocks PID reuse between observations.
       // Node has no pidfd_send_signal, so the final read-to-signal race remains.

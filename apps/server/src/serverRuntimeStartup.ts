@@ -36,6 +36,7 @@ import * as ServiceLauncherClient from "./cloud/serviceLauncherClient.ts";
 import * as DeviceService from "./device/DeviceService.ts";
 import { flushCompileCache } from "./compileCache.ts";
 import * as Keybindings from "./keybindings.ts";
+import * as AgentHolder from "./process/agentHolder.ts";
 import * as ExternalLauncher from "./process/externalLauncher.ts";
 import * as EffectWorker from "./orchestration-v2/EffectWorker.ts";
 import * as LegacyV1ThreadImporter from "./orchestration-v2/legacy/LegacyV1ThreadImporter.ts";
@@ -549,6 +550,8 @@ const make = Effect.fn("serverRuntimeStartup.make")(function* (options?: Startup
   const launcher = yield* ServiceLauncherClient.ServiceLauncherClient;
   const healthTelemetry = yield* Effect.serviceOption(HealthTelemetry.HealthTelemetry);
 
+  const holders = yield* AgentHolder.AgentHolders;
+
   const commandGate = yield* makeCommandGate;
   const httpListening = yield* Deferred.make<void>();
   const effectWorkerFiber = yield* Ref.make<Fiber.Fiber<void, never> | null>(null);
@@ -567,6 +570,7 @@ const make = Effect.fn("serverRuntimeStartup.make")(function* (options?: Startup
       if (workerFiber !== null) {
         yield* Fiber.interrupt(workerFiber).pipe(Effect.ignore);
       }
+      if (holders !== undefined) yield* holders.detach;
       yield* providerRuntimeRecovery.prepareForShutdown.pipe(
         Effect.ensuring(providerSessions.shutdown),
       );

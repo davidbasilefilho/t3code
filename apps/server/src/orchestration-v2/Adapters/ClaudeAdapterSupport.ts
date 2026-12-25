@@ -183,6 +183,8 @@ export interface ClaudeAgentSdkQueryOpenInput {
   readonly resume?: true;
   /** A helper process beside the thread's agent: Force stop and OOM reports keep the agent's. */
   readonly untracked?: true;
+  /** Takes over the CLI a previous server left running for this thread, when there is one. */
+  readonly attach?: boolean;
   readonly options: ClaudeAgentSdkQueryOptions;
   readonly threadId: ThreadId;
   readonly providerSessionId: OrchestrationV2ProviderSession["id"];
@@ -209,6 +211,8 @@ export interface ClaudeAgentSdkQuerySession {
     toolUseId: string,
   ) => Effect.Effect<boolean, ClaudeAgentSdkQueryRunnerError>;
   readonly lostStdioRoute?: () => boolean;
+  /** Set for a CLI a previous server started. Its output waits until the turn is ready for it. */
+  readonly startReplay?: () => void;
   readonly retriedMcpServers?: ReadonlyArray<string>;
   readonly failedStdio?: () => ReadonlyArray<string>;
   readonly mcpServerStatus: Effect.Effect<
