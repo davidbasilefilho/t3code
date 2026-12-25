@@ -46,6 +46,7 @@ export interface LazyProviderAdapterOptions<Module, E, R> {
   readonly driver: ProviderDriverKind;
   readonly checksVersionAtHandshake?: boolean;
   readonly requiresInstallationWhileRunning?: boolean;
+  readonly preparesTurns?: boolean;
   readonly viewedIdlePolicy?: NonNullable<ProviderAdapter["Service"]["viewedIdlePolicy"]>;
   readonly retired?: Effect.Effect<void>;
   /**
@@ -127,6 +128,7 @@ export const makeLazyProviderAdapter = Effect.fn("ProviderAdapter.makeLazy")(fun
       : { checksVersionAtHandshake: options.checksVersionAtHandshake }),
     ...(options.viewedIdlePolicy && { viewedIdlePolicy: options.viewedIdlePolicy }),
     ...(options.requiresInstallationWhileRunning && { requiresInstallationWhileRunning: true }),
+    ...(options.preparesTurns && { preparesTurns: true }),
     ...(options.retired === undefined ? {} : { retired: options.retired }),
     // Once loaded, the adapter is authoritative: it can learn capabilities from the live runtime.
     getCapabilities: Effect.fn("ProviderAdapter.lazyGetCapabilities")(function* () {

@@ -26,6 +26,7 @@ import type {
 } from "@t3tools/client-runtime/state/thread-requests";
 import { isBackgroundWorkRefusal } from "@t3tools/client-runtime/state/thread-execution";
 import { parseCodexFeedbackCommand } from "@t3tools/client-runtime/state/threads";
+import { prepareTurnWhileWriting } from "@t3tools/client-runtime/state/turn-preparation";
 import {
   pastedTextDisposition,
   replaceTextSelection,
@@ -138,6 +139,7 @@ import {
   useComposerDraftsReady,
 } from "../../state/composerDrafts.ts";
 import { environmentPresentations } from "../../state/environments.ts";
+import { orchestrationEnvironment } from "../../state/orchestration.ts";
 import { projectEnvironment } from "../../state/projects.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
 import { preferencesAtom, savePreferences } from "../../state/preferences.ts";
@@ -2121,6 +2123,16 @@ export const Composer = memo(function Composer(props: {
                   track(state.text, { start: state.selectionStart, end: state.selectionEnd });
                   editor.current?.setChips(state.text, chipsFor(state.text));
                   offerToSecurePastedKeys(previous, state.text);
+                  if (props.run) {
+                    prepareTurnWhileWriting(appAtomRegistry, orchestrationEnvironment.prepareTurn, {
+                      environmentId,
+                      threadId: props.threadRef.threadId,
+                      serverConfig: appAtomRegistry.get(
+                        environmentPresentations.presentationAtom(environmentId),
+                      )?.serverConfig,
+                      draft: state.text,
+                    });
+                  }
                 }}
                 onSelectionChange={(state) =>
                   track(state.text, { start: state.selectionStart, end: state.selectionEnd })
