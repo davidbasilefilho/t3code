@@ -72,6 +72,7 @@
     "model": "opus",
     "effort": "low",
     "dispatchedTier": "default",
+    "raiseReason": "Continues the same agent and its context",
     "startedAt": "2026-12-25T20:34:49.205Z"
   },
   "createdAt": "2026-12-25T20:34:49.205Z"
