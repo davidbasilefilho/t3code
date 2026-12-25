@@ -72,6 +72,7 @@
     "model": "opus",
     "effort": "low",
     "dispatchedTier": "default",
+    "raiseReason": "Open-ended performance target with trade-offs across components",
     "startedAt": "2026-12-25T20:03:17.557Z"
   },
   "createdAt": "2026-12-25T20:03:17.557Z"
