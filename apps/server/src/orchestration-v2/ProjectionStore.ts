@@ -85,7 +85,7 @@ import {
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { ProviderRequestKind } from "@t3tools/contracts/providerPolicy";
 import { applyThreadPullRequestLinkUpdate } from "../sourceControl/threadPullRequests.ts";
-import { projectTurnItemForWire } from "./WireProjection.ts";
+import { logsToolItemForWire, projectTurnItemForWire } from "./WireProjection.ts";
 import * as Digest from "effect/crypto/Digest";
 import * as Stream from "effect/Stream";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
@@ -4505,16 +4505,17 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
             case "turn-item.updated": {
               const payloadJson = encoded ?? (yield* encodeTurnItemPayload(event.payload));
               const updatedAt = yield* encodePayloadTimestamp(event.payload.updatedAt);
-              // Repeated subagent event rows deduplicate their prompt via promptSequence; projections
-              // must keep the full prompt text with the allocated ordinal applied.
-              const payload =
-                encoded === undefined
+              // Repeated subagent event rows deduplicate their prompt via promptSequence, and tool
+              // item rows strip output in the log; projections keep the full payload with ordinal.
+              const ownPayload =
+                encoded === undefined ||
+                event.payload.type === "subagent" ||
+                logsToolItemForWire(event);
+              const payload = !ownPayload
+                ? insertedPayload
+                : ordinal === undefined
                   ? payloadJson
-                  : event.payload.type === "subagent"
-                    ? ordinal === undefined
-                      ? payloadJson
-                      : sql`json_set(${payloadJson}, '$.ordinal', ${ordinal})`
-                    : insertedPayload;
+                  : sql`json_set(${payloadJson}, '$.ordinal', ${ordinal})`;
               const insert = sql`
               INSERT INTO orchestration_v2_projection_turn_items (
                 turn_item_id,
@@ -4570,7 +4571,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                 payload_json = excluded.payload_json,
                 inline_work_output = excluded.inline_work_output
             `;
-              if (canRepeatPayload(event.payload.type === "subagent" ? payloadJson : payload)) {
+              if (canRepeatPayload(ownPayload ? payloadJson : payload)) {
                 // Consecutive tool updates can alternate between running and pending. Write the
                 // new status directly so the fallback doesn't rewrite unchanged identity indexes.
                 const keepStatus =
