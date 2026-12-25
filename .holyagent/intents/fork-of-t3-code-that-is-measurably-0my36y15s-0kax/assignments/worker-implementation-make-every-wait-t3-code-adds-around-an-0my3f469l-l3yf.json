@@ -68,8 +68,11 @@
     "c2"
   ],
   "specialist": {
+    "agentId": "a5740a076e8b31dfe",
     "model": "opus",
-    "effort": "low",
+    "effort": "high",
+    "tier": "heavy",
+    "kind": "writer",
     "dispatchedTier": "default",
     "raiseReason": "Open-ended performance target with trade-offs across components",
     "startedAt": "2026-12-25T20:03:17.050Z"
