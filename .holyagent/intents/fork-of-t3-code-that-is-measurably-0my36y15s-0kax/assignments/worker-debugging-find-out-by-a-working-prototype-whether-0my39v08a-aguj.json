@@ -1,0 +1,72 @@
+{
+  "id": "assignment-0my39v08a-aguj",
+  "intentId": "intent-0my36y15s-0kax",
+  "intentRevision": 1,
+  "roleTask": "Worker.debugging",
+  "role": {
+    "name": "prototyper",
+    "kind": "writer",
+    "focus": "agents that outlive the app"
+  },
+  "slug": "find-out-by-a-working-prototype-whether",
+  "objective": "Find out by a working prototype whether a Claude session can keep running, its current command included, while the T3 Code server process is replaced, and what the smallest design for it is. Today the server spawns the Claude CLI through the Agent SDK and owns its stdin and stdout, so the CLI ends with the server. The likely shape is a small process that owns the CLI's pipes, keeps what the CLI writes while no server is connected and hands it to the next server, but check that against the code and the SDK rather than assume it. The answer decides whether this goes into the user's personal fork and is proposed upstream as a discussion. The user asked for the option's costs to be kept low: a large change, T3 Code's own MCP tools unavailable for some seconds during the switch, and an extra process that itself needs updates.",
+  "state": "Running",
+  "scope": [],
+  "constraints": [
+    "Never write to the user's real T3 Code data folder, never start a server on it, and never stop or restart the running T3 Code. The prototype uses its own data and its own port",
+    "Never end a process found by name or pattern, only one you started, by its recorded id",
+    "Never start a nested desktop compositor: it can end the user's session",
+    "Nada de sudo, driver ou ajuste do sistema",
+    "Run no repository-wide test suite; run checks one at a time and at low priority, because the user works on this machine",
+    "If the evidence shows the idea cannot be made safe at a reasonable size, stop and report that; it is a valid result"
+  ],
+  "criteria": [
+    {
+      "text": "A repeatable script starts a server on its own data, starts a Claude turn whose shell command outlasts the switch, stops that server, starts a new one, and shows whether the same CLI process and the same command survive and whether the turn's output reaches the new server complete and in order. A fake Anthropic API as in scripts/metrics/server is fine, and no real account usage is needed",
+      "blocking": true,
+      "dimension": "behavior"
+    },
+    {
+      "text": "The report says, with evidence from the code or a run, what happens across the switch to each of: a streaming answer, a pending permission question, T3 Code's MCP tools and their credentials, in-process SDK MCP servers and hooks, subagents and background commands, the systemd scope and orphan cleanup, and the turn state the adapter keeps only in memory",
+      "blocking": true,
+      "dimension": "behavior"
+    },
+    {
+      "text": "The report gives the smallest design that would be safe for daily use, its size in files and lines, what it cannot cover, and a clear recommendation to continue or stop, with the reason",
+      "blocking": true,
+      "dimension": "behavior"
+    },
+    {
+      "text": "The prototype is Claude and Linux only, off unless an environment variable turns it on, and changes nothing when it is off. No database migration",
+      "blocking": true,
+      "dimension": "scope"
+    },
+    {
+      "text": "Name which costs could be lowered further, such as holding MCP calls during the switch instead of failing them, and a holder process so small that it rarely needs an update",
+      "blocking": false,
+      "dimension": "behavior"
+    }
+  ],
+  "evidence": [
+    "The script and its output",
+    "Source references for each item that breaks or survives",
+    "The prototype's diff size in files and lines"
+  ],
+  "ownershipPaths": [
+    "apps/server/src",
+    "scripts",
+    "packages/shared/src"
+  ],
+  "dependencies": [],
+  "independentFrom": [],
+  "serves": [
+    "c2"
+  ],
+  "specialist": {
+    "model": "opus",
+    "effort": "low",
+    "dispatchedTier": "default",
+    "startedAt": "2026-12-25T17:36:11.242Z"
+  },
+  "createdAt": "2026-12-25T17:36:11.242Z"
+}
