@@ -1,0 +1,78 @@
+{
+  "id": "assignment-0my3buip6-c2vs",
+  "intentId": "intent-0my36y15s-0kax",
+  "intentRevision": 1,
+  "roleTask": "Worker.implementation",
+  "role": {
+    "name": "optimizer of processes and git",
+    "kind": "writer"
+  },
+  "slug": "make-the-background-work-of-the-t3-code",
+  "objective": "Make the background work of the T3 Code server cost clearly less while several agent sessions run: processes started, git commands, file watching and trace logging. The goal is every recurring cost in that area, not only the findings here. Findings so far, to check: 485 processes started in 296 s with three sessions active, 308 of them git commands (12 s of time in total); a tail of Claude task output starts a locate step 360 times (4.8 ms each); the server trace writes about 100 MB in two hours; the patched build already reads the current branch from files, also for packed refs, while readBranchPickerRefs and GitWorkflowService.currentBranch still start a git process. Requests to servers on the internet, pull request polling included, belong to another assignment.",
+  "state": "Running",
+  "scope": [],
+  "constraints": [
+    "tem muita tool call demorando / mas o hillclimb é pra cobrir tudo / em cada parte do projeto / inclusive requests para servidores na internet e tals e tudo / separe os prs corretamente",
+    "Never write to the user's real T3 Code data folder, never start a server on it, and never stop or restart the running T3 Code. Tests and measurements use their own data",
+    "Real data holds conversations, paths and personal data. Only numbers and generic descriptions go into code, tests, commits and reports",
+    "A sum by span name mostly shows subscriptions that stay open; separate those from real work, and separate a command's own time from what T3 Code adds",
+    "Never end a process found by name or pattern, only one you started, by its recorded id",
+    "Never start a nested desktop compositor: it can end the user's session",
+    "Nada de sudo, driver ou ajuste do sistema",
+    "Run no repository-wide test suite; run the tests of what changed and `vp run check <paths>`, one at a time and at low priority, because the user works on this machine",
+    "No database migration and no change that stops the official build of the same version from opening the database"
+  ],
+  "criteria": [
+    {
+      "text": "The recurring work with idle and with active sessions is measured (processes per minute, processor time, bytes written), and the largest avoidable parts are reduced without showing older data to the user",
+      "blocking": true,
+      "dimension": "behavior"
+    },
+    {
+      "text": "Every kept change has a before and after measurement of the same workload under the same conditions, repeated enough to tell the gain from noise. A change whose gain cannot be told from noise is undone and listed as tried",
+      "blocking": true,
+      "dimension": "behavior"
+    },
+    {
+      "text": "No behavior the user sees is lost: nothing dropped, delayed noticeably or shown stale, and recovery after a crash or restart keeps working. The existing tests of every changed part pass, and new tests cover only breaks nothing else would notice (docs/internals/15_testing.md)",
+      "blocking": true,
+      "dimension": "regressions"
+    },
+    {
+      "text": "Each improvement is its own small diff that applies on its own or names the one it needs, sits beside existing code instead of reshaping it, and could be offered to the original project as one bug fix. Check open and merged upstream pull requests for the same problem first and name any found, because helping an existing one is preferred",
+      "blocking": true,
+      "dimension": "scope"
+    },
+    {
+      "text": "The report ranks what was measured, what was improved, what was tried without gain and what is left with its expected size, and says which one or two improvements a strict maintainer would most likely accept as a fix",
+      "blocking": true,
+      "dimension": "behavior"
+    }
+  ],
+  "evidence": [
+    "Method and numbers before and after for each kept change",
+    "Commands run with their results",
+    "Diff size of each improvement in files and lines"
+  ],
+  "ownershipPaths": [
+    "apps/server/src/vcs",
+    "apps/server/src/git",
+    "apps/server/src/process",
+    "apps/server/src/observability",
+    "apps/server/src/orchestration-v2/Adapters",
+    "packages/shared/src"
+  ],
+  "dependencies": [],
+  "independentFrom": [],
+  "serves": [
+    "c1",
+    "c2"
+  ],
+  "specialist": {
+    "model": "opus",
+    "effort": "low",
+    "dispatchedTier": "default",
+    "startedAt": "2026-12-25T18:31:47.754Z"
+  },
+  "createdAt": "2026-12-25T18:31:47.754Z"
+}
