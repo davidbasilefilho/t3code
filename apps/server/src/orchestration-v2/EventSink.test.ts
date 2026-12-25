@@ -27,6 +27,7 @@ import type {
   OrchestrationV2ProviderThread,
   OrchestrationV2RuntimeRequest,
   OrchestrationV2TurnItem,
+  OrchestrationV2StoredEvent,
 } from "@t3tools/contracts/orchestrationV2";
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
@@ -65,6 +66,7 @@ import * as ProjectStore from "./ProjectStore.ts";
 import * as ProviderRuntimeRecovery from "./ProviderRuntimeRecoveryService.ts";
 import * as ThreadViewers from "./ThreadViewers.ts";
 import * as TurnItemPositionStore from "./TurnItemPositionStore.ts";
+import { projectDomainEventForWire } from "./WireProjection.ts";
 import {
   makeDynamicToolItem,
   makeMessage,
@@ -593,8 +595,14 @@ describe("EventSinkV2 batching and isolation", () => {
           if (wal.getUint32(offset + 4) !== 0) commits++;
         }
         assert.equal(commits, 2);
-        assert.deepEqual(yield* Fiber.join(live), expected);
-        assert.deepEqual(yield* read, expected);
+        // The log leaves a tool's output out; the records above and live events keep it.
+        const withoutOutput = (entry: OrchestrationV2StoredEvent) => ({
+          ...entry,
+          event: projectDomainEventForWire(entry.event),
+        });
+        const logged = expected.map(withoutOutput);
+        assert.deepEqual((yield* Fiber.join(live)).map(withoutOutput), logged);
+        assert.deepEqual(yield* read, logged);
       }).pipe(Effect.provide(fileLayer));
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
@@ -1234,11 +1242,10 @@ it.layer(layerTest)("EventSinkV2 streaming, guards, and atomicity", (it) => {
       }
 
       const persisted = yield* store.read({ threadId: thread.id }).pipe(Stream.runCollect);
-      const fullEvent = persisted.find((stored) => stored.sequence === completed!.sequence)!.event;
-      if (fullEvent.type !== "turn-item.updated" || fullEvent.payload.type !== "dynamic_tool") {
-        assert.fail("Expected persisted dynamic_tool turn-item.updated event");
-      }
-      assert.deepEqual(fullEvent.payload.output, output);
+      assert.deepEqual(
+        persisted.find((stored) => stored.sequence === completed!.sequence),
+        live[0],
+      );
       const detail = (yield* projections.getThreadProjection(thread.id)).turnItems.find(
         (item) => item.id === tool.id,
       );
