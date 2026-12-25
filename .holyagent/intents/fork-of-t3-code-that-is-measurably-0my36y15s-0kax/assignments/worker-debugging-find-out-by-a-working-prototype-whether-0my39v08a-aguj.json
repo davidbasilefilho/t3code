@@ -66,6 +66,7 @@
     "model": "opus",
     "effort": "low",
     "dispatchedTier": "default",
+    "raiseReason": "Open-ended design across the provider adapter, process ownership and recovery, with no known approach",
     "startedAt": "2026-12-25T17:36:11.242Z"
   },
   "createdAt": "2026-12-25T17:36:11.242Z"
