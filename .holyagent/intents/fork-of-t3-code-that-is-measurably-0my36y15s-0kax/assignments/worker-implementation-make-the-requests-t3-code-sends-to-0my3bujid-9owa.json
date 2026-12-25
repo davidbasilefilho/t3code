@@ -9,7 +9,7 @@
   },
   "slug": "make-the-requests-t3-code-sends-to",
   "objective": "Make the requests T3 Code sends to servers on the internet cost clearly less time and data, and never hold up the user, a tool call or the app's start: GitHub and other forges (pull request, check and issue polling, through the API or a command line tool), the T3 Connect relay and tunnel, sign-in and token renewal, provider usage, model lists and version checks, telemetry, updates, and remote assets loaded by the interface. The goal is every such request in the server, desktop, web and mobile clients, not only the findings here. Look for requests that repeat with no change, run one after another when they could share or run together, lack conditional or cached answers, open a new connection each time, block something the user waits for, or retry badly when offline. Findings so far, to check, from 350 s with three active sessions: 17 agent activity posts to the relay (median 515 ms), 11 telemetry posts (915 ms), 3 status posts (1,022 ms), 5 pull request check reads (8.8 s in total), and 47 GitHub GraphQL responses (25.6 s in total).",
-  "state": "Ready",
+  "state": "Running",
   "scope": [],
   "constraints": [
     "tem muita tool call demorando / mas o hillclimb é pra cobrir tudo / em cada parte do projeto / inclusive requests para servidores na internet e tals e tudo / separe os prs corretamente",
@@ -68,5 +68,11 @@
     "c1",
     "c2"
   ],
+  "specialist": {
+    "model": "opus",
+    "effort": "low",
+    "dispatchedTier": "default",
+    "startedAt": "2026-12-25T20:03:18.125Z"
+  },
   "createdAt": "2026-12-25T18:31:48.805Z"
 }
