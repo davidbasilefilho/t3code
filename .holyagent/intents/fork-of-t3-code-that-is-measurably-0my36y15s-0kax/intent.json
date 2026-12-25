@@ -17,11 +17,12 @@
     "eu tô na nightly tá / não muda pra estável",
     "tem mais otimização pra fazer né / em cada parte do projeto",
     "inclusive requests para servidores na internet e tals e tudo / cada parte do projeto / separe os prs corretamente",
-    "a message sent while a session works waited long to be read: demorando toda vida / o objetivo do hillclimb é melhorar a performance em todos os pontos do app cara"
+    "a message sent while a session works waited long to be read: demorando toda vida / o objetivo do hillclimb é melhorar a performance em todos os pontos do app cara",
+    "não pode pular coisa"
   ],
   "revision": 1,
   "state": "Open",
-  "status": "Resumed. The fork's patched nightly (6787) is installed and verified, with a way back. The careful restart is reviewed and committed (mine/51-careful-restart), composed into patched/nightly, and the fork's install now calls t3 prepare-restart; it helps from the install after the one that brings it. Its time added per tool call is being measured. Agent holder prototype (proto/agent-host): every switch scenario passes, the baseline without the holder is running, then decide on an upstream discussion. Running again: storage (opt/storage), processes and git (opt/processes). Next, a few at a time: interface (opt/interface), requests to the internet (opt/network, assignment ready), tool call path and turn start, mobile, memory, build tooling. Upstream PR 65768 waits for a maintainer to approve its CI run. Each accepted improvement gets its own branch and PR; upstream allows three open PRs per person.",
+  "status": "Every part of the project gets measured and improved; nothing may be skipped, and the report lists each part with its cost even where nothing changed. Running: storage and orchestration (opt/storage); processes and git (opt/processes); tool calls, message delivery and turn start (opt/calls), first the reported case of a message that waits behind a long command with a later call in the same batch; requests to the internet (opt/network); web and desktop interface (opt/interface). Next, as places free: mobile and mobile-nitro; app start and memory of the server, the desktop shell and each agent session; terminal, previews, device panel and files on the server side; the relay, marketing and docs sites; build and dev tooling. Done: the fork's patched nightly (6787) is installed and verified, with a way back; the careful restart (mine/51-careful-restart) is in patched/nightly and the fork's install calls it, its time per tool call being measured. Agent holder prototype (proto/agent-host): every switch scenario passes, baseline running, then decide on an upstream discussion. Upstream PR 65768 waits for a maintainer to approve its CI run. Each accepted improvement gets its own branch and PR; upstream allows three open PRs per person.",
   "goal": {
     "criteria": [
       {
