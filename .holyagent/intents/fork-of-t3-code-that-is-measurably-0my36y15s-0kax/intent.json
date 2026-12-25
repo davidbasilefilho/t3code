@@ -1,0 +1,61 @@
+{
+  "id": "intent-0my36y15s-0kax",
+  "slug": "fork-of-t3-code-that-is-measurably",
+  "objective": "Fork of T3 Code that is measurably faster on real heavy use in every part, tool calls first, kept in step with the original, installed in place of the official app, with the best fixes offered upstream",
+  "requirements": [
+    "faz um fork do t3code",
+    "usa os dados que tem sobre a performance do t3code aqui pra melhorar essas coisas, tem muita tool call demorando",
+    "daí instala no lugar do t3code padrão se puder, com t3connect (o theo não vê problema em fork usar o t3 connect)",
+    "daí cria um projeto no t3code pra isso e manda uma sessão fazer um hillclimb em todas as partes. mandar pr e tudo mais. com foco extremo em mergeability. tanto em tool calls do t3code quanto em outras coisas. acha prs que já existem e usa eles no fork pra eu ter essas mudanças. se tiver prs que são dahoras (usa os olhos do mantenedor pra ver quais ele aprovaria e trabalha neles, e também usa esses dados pra esses prs pra ter mais chances de aprovação)",
+    "daí a sessão vai ter que avisar as outras rodando quando trocar a instalação e daí já reinicia com a versão nova automaticamente",
+    "do mesmo tipo de patch automatico nas branches de 'canal' igual o fork do pengvin / com patched/*",
+    "eu percebi lentidão quando a sessão listou as threads do t3code no meu pc / e se puder ler as sessões e tals com a latência que teve as coisas",
+    "mas o hillclimb é pra cobrir tudo",
+    "e cria uma branch de estado no fork / mas só no fork"
+  ],
+  "revision": 1,
+  "state": "Open",
+  "goal": {
+    "criteria": [
+      {
+        "id": "c1",
+        "text": "tem muita tool call demorando: time T3 Code adds to each tool call, separate from the command's own time",
+        "source": "user",
+        "kind": "metric"
+      },
+      {
+        "id": "c2",
+        "text": "hillclimb pra cobrir tudo: server, database, git polling, app start, turn start, memory and interface cost",
+        "source": "user",
+        "kind": "metric"
+      },
+      {
+        "id": "c3",
+        "text": "instala no lugar do t3code padrão, com t3connect, same threads and accounts",
+        "source": "user",
+        "kind": "check"
+      },
+      {
+        "id": "c4",
+        "text": "Official build can still open the database and a simple way back exists",
+        "source": "addition",
+        "why": "guardrail",
+        "kind": "check"
+      },
+      {
+        "id": "c5",
+        "text": "Existing tests of each changed part pass and no third-party patch lands unread",
+        "source": "addition",
+        "why": "guardrail",
+        "kind": "check"
+      }
+    ],
+    "issued": 5,
+    "assumptions": [
+      "Trace data holds private content: only numbers and generic descriptions leave the machine",
+      "Upstream limits: bug fixes only, one problem per PR, at most 3 open PRs, help an existing PR before opening another",
+      "The fork's main stays an exact copy of the original; changes live in mine/* and are composed into patched/<channel>"
+    ]
+  },
+  "createdAt": "2026-12-25T16:14:33.568Z"
+}
