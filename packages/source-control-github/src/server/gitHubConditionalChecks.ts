@@ -151,36 +151,52 @@ export const makeChecksRevalidator = Effect.gen(function* () {
             return validator.next;
           });
           const root = `repos/${input.repository}`;
-          if ((yield* get(`${root}/pulls/${input.number}`, "head")) === null) return yield* read;
+          const revalidateCommit = (sha: string) => {
+            const runsEndpoint = `${root}/actions/runs?head_sha=${sha}&event=pull_request`;
+            const endpoints = [
+              `${root}/commits/${sha}/check-runs?filter=all`,
+              `${root}/commits/${sha}/status`,
+              runsEndpoint,
+            ];
+            const runPages: Array<string> = [];
+            // Each endpoint has its own cursor; only pages within one endpoint depend on each other.
+            // An unavailable endpoint interrupts the others so the fallback read starts at once.
+            return Effect.forEach(
+              endpoints,
+              Effect.fn("gitHubConditionalChecks.revalidateEndpoint")(function* (endpoint) {
+                for (let page = 1; ; page++) {
+                  if (page > 100) return yield* fail(200);
+                  const paged = `${endpoint}${endpoint.includes("?") ? "&" : "?"}per_page=100&page=${page}`;
+                  const next = yield* get(paged, endpoint === runsEndpoint ? "runs" : undefined);
+                  if (next === null) return yield* new ChecksUnavailable();
+                  if (endpoint === runsEndpoint) runPages.push(paged);
+                  if (!next) return;
+                }
+              }),
+              { concurrency: 3, discard: true },
+            ).pipe(
+              Effect.as(runPages),
+              Effect.catchTags({ ChecksUnavailable: () => Effect.succeed(null) }),
+            );
+          };
+          // Polls rarely find a new head, so the last one's checks are asked for beside it.
+          const lastSha = entry.head?.head.sha;
+          const [headRead, lastRead] = yield* Effect.all(
+            [
+              get(`${root}/pulls/${input.number}`, "head"),
+              lastSha === undefined
+                ? Effect.undefined
+                : revalidateCommit(lastSha).pipe(Effect.result),
+            ],
+            { concurrency: 2 },
+          );
+          if (headRead === null) return yield* read;
           const head = entry.head;
           if (head === null) return yield* fail(200);
-          const runsEndpoint = `${root}/actions/runs?head_sha=${head.head.sha}&event=pull_request`;
-          const endpoints = [
-            `${root}/commits/${head.head.sha}/check-runs?filter=all`,
-            `${root}/commits/${head.head.sha}/status`,
-            runsEndpoint,
-          ];
-          const runPages: Array<string> = [];
-          // Each endpoint has its own cursor; only pages within one endpoint depend on each other.
-          // An unavailable endpoint interrupts the others so the fallback read starts at once.
-          const available = yield* Effect.forEach(
-            endpoints,
-            Effect.fn("gitHubConditionalChecks.revalidateEndpoint")(function* (endpoint) {
-              for (let page = 1; ; page++) {
-                if (page > 100) return yield* fail(200);
-                const paged = `${endpoint}${endpoint.includes("?") ? "&" : "?"}per_page=100&page=${page}`;
-                const next = yield* get(paged, endpoint === runsEndpoint ? "runs" : undefined);
-                if (next === null) return yield* new ChecksUnavailable();
-                if (endpoint === runsEndpoint) runPages.push(paged);
-                if (!next) return;
-              }
-            }),
-            { concurrency: 3, discard: true },
-          ).pipe(
-            Effect.as(true),
-            Effect.catchTags({ ChecksUnavailable: () => Effect.succeed(false) }),
-          );
-          if (!available) return yield* read;
+          const runPages = yield* lastRead !== undefined && head.head.sha === lastSha
+            ? Effect.fromResult(lastRead)
+            : revalidateCommit(head.head.sha);
+          if (runPages === null) return yield* read;
           const now = yield* Clock.currentTimeMillis;
           if (entry.value !== null && now - entry.readAt < 5 * 60_000) return entry.value;
           const pages = runPages.map(
