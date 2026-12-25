@@ -27,6 +27,7 @@ import type { feedbackCommand } from "./cli/feedback.ts";
 import type { installCommand } from "./cli/install.ts";
 import type { pairCommand } from "./cli/pair.ts";
 import type { policyCommand } from "./cli/policy.ts";
+import type { prepareRestartCommand } from "./cli/prepareRestart.ts";
 import type { projectCommand } from "./cli/project.ts";
 import type { serveCommand, startCommand } from "./cli/serverCommand.ts";
 import { sharedServerCommandFlags } from "./cli/serverFlags.ts";
@@ -150,6 +151,7 @@ type LoadedCliSubcommand =
   | typeof traceCommand
   | typeof doctorCommand
   | typeof policyCommand
+  | typeof prepareRestartCommand
   | typeof triageCommand
   | typeof connectCommand
   | typeof connectUnavailableCommand;
@@ -273,6 +275,12 @@ function makeSubcommandEntries(
       description:
         "Download a newer t3 and switch this machine to it, including the background service when one is installed.",
       load: () => import("./cli/update.ts").then((m) => m.updateCommand),
+    },
+    {
+      name: "prepare-restart",
+      description:
+        "Hold new Claude tool calls on the running server, wait for the running ones, and exit 0 once stopping it cuts no command off. Stop this command to call the restart off.",
+      load: () => import("./cli/prepareRestart.ts").then((m) => m.prepareRestartCommand),
     },
     {
       name: "install",
