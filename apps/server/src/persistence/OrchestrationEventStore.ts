@@ -47,6 +47,7 @@ import {
   toPersistenceSqlError,
   type OrchestrationEventStoreError,
 } from "./Errors.ts";
+import { makeReplacedEvents } from "./replacedEvents.ts";
 
 /** Projection metadata rows: events at or below the pruned-through sequence may be gone. */
 export const EVENT_LOG_PRUNED_THROUGH = "event-log-pruned-through";
@@ -65,6 +66,7 @@ export interface PreparedAppend {
   readonly inserts: ReadonlyArray<{
     readonly statement: Statement.Statement<{ readonly sequence: number }>;
     readonly payloadJson: string;
+    readonly deleteReplaced?: Statement.Statement<never> | undefined;
   }>;
   /** Builds the stored events from the rows each insert returned, in order. */
   readonly stored: (
@@ -93,6 +95,8 @@ export class OrchestrationEventStore extends Context.Service<
         }>;
         /** The whole payload, which the event row keeps only when `logsToolItemForWire` is false. */
         readonly payloadJson: string;
+        /** Runs after `statement` in its transaction, and deletes the events this one replaces. */
+        readonly deleteReplaced: Statement.Statement<never> | undefined;
       },
       OrchestrationEventStoreError
     >;
@@ -492,6 +496,7 @@ const makeEventStore = Effect.gen(function* () {
     `.pipe(Effect.orDie);
   }
   const promptHints = new Map<string, number>();
+  const replacedEvents = makeReplacedEvents();
   const hasPromptReference = sql`orchestration_events.event_type IN ('subagent.updated', 'turn-item.updated')
       AND json_type(orchestration_events.payload_json, '$.promptSequence') = 'integer'`;
   const payloadWithPrompt = sql`json_set(
@@ -753,7 +758,24 @@ const makeEventStore = Effect.gen(function* () {
           : sql`, json_type(payload_json, '$.promptSequence') IS NULL AS stores_full_prompt`
       }
     `;
-    return { statement, promptKey, hint, event: input, payloadJson };
+    const replaced = replacedEvents(input);
+    // A command's events are read back by its id. An insert that was skipped replaces nothing.
+    // The plus keeps SQLite off the command index, where most rows are NULL.
+    const deleteReplaced =
+      replaced.length === 0
+        ? undefined
+        : sql<never>`
+            DELETE FROM orchestration_events
+            WHERE event_id IN ${sql.in(replaced)} AND +command_id IS NULL
+              ${
+                // Later rows may borrow the prompt of one that holds it.
+                subagent === undefined
+                  ? sql``
+                  : sql`AND json_type(payload_json, '$.promptSequence') = 'integer'`
+              }
+              AND sequence < (SELECT sequence FROM orchestration_events WHERE event_id = ${event.id})
+          `;
+    return { statement, promptKey, hint, event: input, payloadJson, deleteReplaced };
   });
 
   const rememberPrompt = (
@@ -829,10 +851,11 @@ const makeEventStore = Effect.gen(function* () {
             group.push(insert);
             index++;
           }
+          const deletes = group.flatMap(({ deleteReplaced }) => deleteReplaced ?? []);
           const results =
-            group.length === 1
+            group.length === 1 && deletes.length === 0
               ? [yield* group[0]!.statement]
-              : yield* sql.batch(group.map(({ statement }) => statement));
+              : yield* sql.batch([...group.map(({ statement }) => statement), ...deletes]);
           for (const [i, insert] of group.entries()) {
             const row = results[i]?.[0];
             rememberPrompt(insert, row);

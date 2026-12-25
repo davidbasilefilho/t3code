@@ -764,7 +764,8 @@ describe("EventSinkV2 batching and isolation", () => {
           const ids = [nodes[1]!.id, first.id, repeat.id];
           assert.deepEqual(
             atomicBatches.map((params) => ids.filter((id) => params.has(id))),
-            [ids, ...ids.map((id) => [id])],
+            // The repeat also names the row it would replace had it been stored.
+            [ids, [nodes[1]!.id], [first.id], [first.id, repeat.id]],
           );
           assert.deepEqual(
             valid,
@@ -863,7 +864,8 @@ describe("EventSinkV2 batching and isolation", () => {
           () =>
             Effect.gen(function* () {
               const id = EventId.make(`busy-provider-${++writes}`);
-              yield* sink.write({ events: [{ ...busyNode, id }] });
+              const payload = { ...busyNode.payload, id: NodeId.make(`node:busy:${writes}`) };
+              yield* sink.write({ events: [{ ...busyNode, id, payload }] });
               if (writes > 1) return;
               yield* Deferred.succeed(started, undefined);
               yield* Deferred.await(release);
@@ -1565,6 +1567,88 @@ it.layer(layerTest)("EventSinkV2 streaming, guards, and atomicity", (it) => {
         const expected = reads(reactor, live);
         assert.deepEqual(yield* take(reactor, expected.length), expected);
       }
+    }),
+  );
+
+  it.effect("drops the events a newer one replaces, but not one a replaying client needs", () =>
+    Effect.gen(function* () {
+      const sink = yield* EventSink.EventSinkV2;
+      const store = yield* EventStore.EventStoreV2;
+      const now = yield* DateTime.now;
+      const thread = makeThread(ThreadId.make("thread:replaced"), now);
+      const run = makeRun(thread.id, RunId.make("run:replaced"), now);
+      const tool = (name: string, id: string, runId: RunId | null = run.id) =>
+        turnItemUpdatedEvent(
+          id,
+          makeDynamicToolItem(thread.id, TurnItemId.make(`tool:${name}`), now, {
+            title: id,
+            runId,
+            status: "running",
+          }),
+        );
+      const turn = (id: string, usedTokens?: number): OrchestrationV2DomainEvent => ({
+        id: EventId.make(id),
+        type: "provider-turn.updated",
+        threadId: thread.id,
+        occurredAt: now,
+        payload: {
+          id: ProviderTurnId.make("turn:replaced"),
+          providerThreadId: ProviderThreadId.make("provider-thread:replaced"),
+          nodeId: NodeId.make("node:replaced"),
+          runAttemptId: null,
+          nativeTurnRef: null,
+          ordinal: 1,
+          status: "running",
+          startedAt: now,
+          completedAt: null,
+          ...(usedTokens === undefined
+            ? {}
+            : { tokenUsage: { usedTokens, updatedAt: DateTime.formatIso(now) } }),
+        },
+      });
+      const [created] = yield* sink.write({
+        events: [threadCreatedEvent("replaced:created", thread)],
+      });
+      const events = [
+        runEvent("run:1", "run.created", run),
+        tool("plain", "plain:1"),
+        tool("spanning", "spanning:1"),
+        tool("no-run", "no-run:1", null),
+        turn("turn:1", 1),
+        turn("turn:2", 2),
+        tool("plain", "plain:2"),
+        runEvent("run:2", "run.updated", { ...run, status: "completed" }),
+        tool("spanning", "spanning:2"),
+        tool("spanning", "spanning:3"),
+        tool("no-run", "no-run:2", null),
+        tool("no-run", "no-run:3", null),
+        turn("turn:3"),
+      ];
+      yield* Effect.forEach(events, (event) => sink.write({ events: [event] }));
+      const commandId = CommandId.make("command:replaced");
+      yield* sink.write({ commandId, events: [tool("command", "command:1")] });
+      yield* sink.write({ events: [tool("command", "command:2")] });
+
+      const kept = yield* store
+        .read({ threadId: thread.id, afterSequence: created!.sequence })
+        .pipe(Stream.runCollect);
+      assert.deepEqual(
+        kept.map((stored) => stored.event.id),
+        [
+          "run:1",
+          "spanning:1",
+          "no-run:1",
+          "turn:1",
+          "turn:2",
+          "plain:2",
+          "run:2",
+          "spanning:3",
+          "no-run:3",
+          "turn:3",
+          "command:1",
+          "command:2",
+        ],
+      );
     }),
   );
 
@@ -2996,10 +3080,10 @@ describe("EventSinkV2 commit ordering and interruption consistency", () => {
             yield* (yield* EventStore.EventStoreV2).read({ threadId }).pipe(Stream.runCollect),
             (stored) => stored.event.id,
           );
+          // The log drops `ev:pd:wwe` once `ev:pd:marker` replaces the same provider thread state.
           assert.deepEqual(persistedIds, [
             EventId.make("ev:pd:init"),
             EventId.make("ev:pd:cmd"),
-            EventId.make("ev:pd:wwe"),
             markerEventId,
           ]);
           assert.isTrue(
