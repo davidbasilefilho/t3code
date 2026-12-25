@@ -3177,7 +3177,7 @@ export const make = Effect.gen(function* () {
       const result = yield* gitCore.execute({
         operation: "GitManager.verifyPublishedPrHead",
         cwd,
-        args: ["ls-remote", "--refs", "--exit-code", "--", target.remoteName, remoteRef],
+        args: ["ls-remote", "--refs", "--heads", "--exit-code", "--", target.remoteName, remoteRef],
         allowNonZeroExit: true,
         timeoutMs: 20_000,
       });
