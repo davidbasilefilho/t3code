@@ -10,7 +10,7 @@
   },
   "slug": "find-out-by-a-working-prototype-whether",
   "objective": "Find out by a working prototype whether a Claude session can keep running, its current command included, while the T3 Code server process is replaced, and what the smallest design for it is. Today the server spawns the Claude CLI through the Agent SDK and owns its stdin and stdout, so the CLI ends with the server. The likely shape is a small process that owns the CLI's pipes, keeps what the CLI writes while no server is connected and hands it to the next server, but check that against the code and the SDK rather than assume it. The answer decides whether this goes into the user's personal fork and is proposed upstream as a discussion. The user asked for the option's costs to be kept low: a large change, T3 Code's own MCP tools unavailable for some seconds during the switch, and an extra process that itself needs updates.",
-  "state": "Running",
+  "state": "Cancelled",
   "scope": [],
   "constraints": [
     "Never write to the user's real T3 Code data folder, never start a server on it, and never stop or restart the running T3 Code. The prototype uses its own data and its own port",
@@ -70,7 +70,17 @@
     "kind": "writer",
     "dispatchedTier": "default",
     "raiseReason": "Open-ended design across the provider adapter, process ownership and recovery, with no known approach",
-    "startedAt": "2026-12-25T17:36:11.242Z"
+    "startedAt": "2026-12-25T17:36:11.242Z",
+    "finishedAt": "2026-12-25T18:41:12.807Z"
+  },
+  "result": "stopped",
+  "usage": {
+    "input": 102,
+    "cacheRead": 10214814,
+    "cacheWrite": 1106378,
+    "output": 85110,
+    "calls": 49,
+    "apiEquivalentUsd": 9.277461
   },
   "createdAt": "2026-12-25T17:36:11.242Z"
 }
