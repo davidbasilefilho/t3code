@@ -10,7 +10,7 @@
   },
   "slug": "on-top-of-upstream-pr-63524-already-the",
   "objective": "On top of upstream PR 63524 (already the base of this branch: an update waits until a restart would cut nothing off), make a restart possible while several Claude sessions work all day, losing no running command. While a careful restart is pending, each Claude session may finish the tool calls it is already running, but its next tool call is held before it starts. When no tool call runs anywhere, the server is ready to stop, and the existing 'Continue threads after restarts' recovery resumes each session, which then makes the held call itself. The user runs a personal fork with no update feed, installed by a script outside this repository, so the script must be able to ask the running server for this and learn when it is ready. The user asked for the option's costs to be kept low: a long wait, lost work, unavailable tools and a large patch that is hard to keep in step with the original.",
-  "state": "Running",
+  "state": "Cancelled",
   "scope": [],
   "constraints": [
     "Never write to the user's real T3 Code data folder, never start a server on it, and never stop or restart the running T3 Code. Tests use their own data",
@@ -90,7 +90,17 @@
     "tier": "default",
     "kind": "writer",
     "dispatchedTier": "default",
-    "startedAt": "2026-12-25T17:36:10.593Z"
+    "startedAt": "2026-12-25T17:36:10.593Z",
+    "finishedAt": "2026-12-25T18:41:12.125Z"
+  },
+  "result": "stopped",
+  "usage": {
+    "input": 110,
+    "cacheRead": 10251425,
+    "cacheWrite": 670004,
+    "output": 95150,
+    "calls": 53,
+    "apiEquivalentUsd": 7.303745
   },
   "createdAt": "2026-12-25T17:36:10.593Z"
 }
