@@ -11,7 +11,10 @@
     "do mesmo tipo de patch automatico nas branches de 'canal' igual o fork do pengvin / com patched/*",
     "eu percebi lentidão quando a sessão listou as threads do t3code no meu pc / e se puder ler as sessões e tals com a latência que teve as coisas",
     "mas o hillclimb é pra cobrir tudo",
-    "e cria uma branch de estado no fork / mas só no fork"
+    "e cria uma branch de estado no fork / mas só no fork",
+    "eu tenho uma pergunta: o t3code quando atualiza ele para temporariamente as sessões / tem como fazer isso sem parar elas? o que propõe",
+    "pode fazer o que propõe (bring upstream PR 63524 into the fork; on top of it, in the fork only, a careful pause when the wait takes too long: sessions start nothing new, finish the current command, the app restarts and they continue; a prototype, Claude only, of agents running in their own process that survives an app restart, taken upstream as a discussion if it works)",
+    "eu tô na nightly tá / não muda pra estável"
   ],
   "revision": 1,
   "state": "Open",
