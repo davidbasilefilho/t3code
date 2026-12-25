@@ -3044,6 +3044,17 @@ const CLAUDE_BACKGROUND_MOVE_INSTRUCTIONS = `
 
 "Manually backgrounded by user" means T3 Code moved it to deliver a message, not the user.`;
 
+const isCallSkippedForSteer = (
+  context: ActiveClaudeTurnContext | null,
+  toolUseId: string | undefined,
+) =>
+  context !== null &&
+  toolUseId !== undefined &&
+  Array.from(context.callsSkippedForSteer.values()).some((ids) => ids.includes(toolUseId));
+
+const CLAUDE_CALL_SKIPPED_FOR_STEER =
+  "Not run, and not refused: T3 Code moved an earlier call of this batch to the background to deliver a new message from the user. That call may still be running. Read the message, then make this call again if it is still needed.";
+
 // Claude 5.1+ returns text written before a tool call as a progress update, which the API
 // returns only as a summary.
 const CLAUDE_SEND_TO_USER_INSTRUCTIONS = `
@@ -6522,6 +6533,9 @@ interface ActiveClaudeTurnContext {
   readonly steerBackgroundMoves: Map<string, Deferred.Deferred<void>>;
   // Top-level tool uses without a result yet, in arrival order, keyed to their assistant message id.
   readonly unresolvedToolUseBatches: Map<string, string>;
+  // Calls Claude must not start, keyed to the earlier one of their batch that a steer moved to the
+  // background.
+  readonly callsSkippedForSteer: Map<string, ReadonlyArray<string>>;
   // A completed result whose turn stays open while Claude still holds a steer; it settles the
   // turn if Claude drops that steer instead of starting it.
   heldResult: SDKResultMessage | undefined;
@@ -11225,10 +11239,15 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
           readonly stopped?: boolean;
         }) {
           const { toolCall } = input;
-          const toolNonExecutionKind = claudeToolNonExecutionKind(
+          const nonExecutionKind = claudeToolNonExecutionKind(
             input.message,
             input.toolResult.tool_use_id,
           );
+          const toolNonExecutionKind =
+            nonExecutionKind === "permission-rule" &&
+            isCallSkippedForSteer(input.context, input.toolResult.tool_use_id)
+              ? "cancelled"
+              : nonExecutionKind;
           // Stop denial metadata distinguishes cancelled work from a real error
           // that happens to arrive after the turn was interrupted.
           const stopped =
@@ -11878,17 +11897,12 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
           context.heldResult = undefined;
         };
 
-        // Claude Code starts the next call of a batch as soon as one moves to the background,
-        // so a call that later calls in its batch wait on has to finish in the foreground.
-        const hasLaterCallInBatch = (context: ActiveClaudeTurnContext, toolUseId: string) => {
+        const laterCallsInBatch = (context: ActiveClaudeTurnContext, toolUseId: string) => {
           const batch = context.unresolvedToolUseBatches.get(toolUseId);
-          if (batch === undefined) return false;
-          let after = false;
-          for (const [id, other] of context.unresolvedToolUseBatches) {
-            if (after && other === batch) return true;
-            if (id === toolUseId) after = true;
-          }
-          return false;
+          const ids = [...context.unresolvedToolUseBatches.keys()];
+          return ids
+            .slice(ids.indexOf(toolUseId) + 1)
+            .filter((id) => context.unresolvedToolUseBatches.get(id) === batch);
         };
 
         // Share each delayed move across unread steers. A false reply can mean the CLI
@@ -11929,12 +11943,29 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
                 (yield* Ref.get(activeTurn)) !== context ||
                 (yield* Ref.get(queryContext)) !== live ||
                 (yield* Ref.get(interruptedTurns)).has(context.providerTurnId) ||
-                !isForeground() ||
-                hasLaterCallInBatch(context, toolUseId)
+                !isForeground()
               ) {
                 return;
               }
-              const moved = yield* live.query.backgroundTasks(toolUseId);
+              // Claude Code starts the next call of a batch as soon as one moves to the background,
+              // though it may need what the moved one was doing. A person's message goes first and
+              // Claude decides on those calls again; anything else waits for the batch.
+              const later = laterCallsInBatch(context, toolUseId);
+              if (
+                later.length > 0 &&
+                !Array.from(context.pendingSteers.values()).some((steer) => steer.direct)
+              ) {
+                return;
+              }
+              context.callsSkippedForSteer.set(toolUseId, later);
+              const moved = yield* live.query.backgroundTasks(toolUseId).pipe(
+                Effect.onExit((exit) =>
+                  Effect.sync(() => {
+                    if (Exit.isSuccess(exit) && exit.value) return;
+                    context.callsSkippedForSteer.delete(toolUseId);
+                  }),
+                ),
+              );
               if (moved && isForeground()) yield* onMoved;
               return moved;
             });
@@ -16780,6 +16811,18 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             mcpSession = yield* mcpSession.refreshGatewayTools(turnInput.appThread);
           }
           const toolCalls = toolHold.session(turnInput.threadId);
+          const skipForSteer =
+            (beforeTool: HookCallback): HookCallback =>
+            async (hookInput, toolUseId, options) =>
+              isCallSkippedForSteer(Ref.getUnsafe(activeTurn), toolUseId)
+                ? {
+                    hookSpecificOutput: {
+                      hookEventName: "PreToolUse",
+                      permissionDecision: "deny",
+                      permissionDecisionReason: CLAUDE_CALL_SKIPPED_FOR_STEER,
+                    },
+                  }
+                : beforeTool(hookInput, toolUseId, options);
           // Claude Code defers its goal Stop hook only for its own background tasks, so a goal
           // re-prompts in a loop while T3 work that will wake this thread is still running.
           const onStop: HookCallback = (hookInput) =>
@@ -17140,7 +17183,10 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             onUserDialog,
             onElicitation,
             onStop,
-            beforeTool: toolCalls.beforeTool,
+            beforeTool: {
+              ...toolCalls.beforeTool,
+              hooks: toolCalls.beforeTool.hooks.map(skipForSteer),
+            },
             supportedDialogKinds: ["resume_return"],
             ...(appendSystemPromptFileText === undefined ? {} : { appendSystemPromptFileText }),
             ...(toolSearchOverride === undefined ? {} : { toolSearchOverride }),
@@ -17796,6 +17842,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               steerUuids: new Set(),
               steerBackgroundMoves: new Map(),
               unresolvedToolUseBatches: new Map(),
+              callsSkippedForSteer: new Map(),
               heldResult: undefined,
               executedModel: undefined,
               fastRequested: querySession.selection.settings.fastMode === true,
