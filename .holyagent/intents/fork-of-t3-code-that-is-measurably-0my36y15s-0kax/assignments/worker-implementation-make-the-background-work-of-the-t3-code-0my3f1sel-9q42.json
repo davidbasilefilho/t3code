@@ -9,7 +9,7 @@
   },
   "slug": "make-the-background-work-of-the-t3-code",
   "objective": "Make the background work of the T3 Code server cost clearly less while several agent sessions run: processes started, git commands, file watching and trace logging. The goal is every recurring cost in that area, not only the findings here. Findings so far, to check: 485 processes started in 296 s with three sessions active, 308 of them git commands (12 s of time in total); a tail of Claude task output starts a locate step 360 times (4.8 ms each); the server trace writes about 100 MB in two hours; the patched build already reads the current branch from files, also for packed refs, while readBranchPickerRefs and GitWorkflowService.currentBranch still start a git process. Requests to servers on the internet, pull request polling included, belong to another assignment.",
-  "state": "Running",
+  "state": "Cancelled",
   "scope": [],
   "constraints": [
     "tem muita tool call demorando / mas o hillclimb é pra cobrir tudo / em cada parte do projeto / inclusive requests para servidores na internet e tals e tudo / separe os prs corretamente",
@@ -75,7 +75,17 @@
     "effort": "low",
     "dispatchedTier": "default",
     "raiseReason": "Open-ended performance target with trade-offs across components; continues the same agent",
-    "startedAt": "2026-12-25T20:01:25.773Z"
+    "startedAt": "2026-12-25T20:01:25.773Z",
+    "finishedAt": "2026-12-25T20:43:01.850Z"
+  },
+  "result": "stopped",
+  "usage": {
+    "input": 80,
+    "cacheRead": 6615141,
+    "cacheWrite": 1366322,
+    "output": 55034,
+    "calls": 38,
+    "apiEquivalentUsd": 9.255638
   },
   "createdAt": "2026-12-25T20:01:25.773Z"
 }
