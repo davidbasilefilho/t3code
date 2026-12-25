@@ -1,0 +1,52 @@
+# Checks the version I run, the original's nightly with my patches on top, each time t3code-fork publishes a new one.
+# It lives in fork/sync and is only added to patched/nightly: main stays equal to the original, and no pull request carries it.
+name: Patched nightly
+
+on:
+  push:
+    branches: [patched/nightly]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: patched-nightly
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    name: Checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      - name: Patches that no longer fit
+        run: |
+          message=$(git log -1 --format=%B)
+          printf '%s\n' "$message" >> "$GITHUB_STEP_SUMMARY"
+          left=$(sed -n 's/^Left out by a conflict: //p' <<< "$message")
+          if [[ -n $left && $left != none ]]; then echo "::warning title=Left out by a conflict::$left"; fi
+
+      - name: Changed files
+        run: |
+          upstream=$(git log -1 --format=%B | sed -n 's/^Upstream: //p')
+          git fetch -q --depth=1 origin "$upstream"
+          git diff --name-only --diff-filter=d "$upstream" HEAD -- '*.ts' '*.tsx' ':!.github' > "$RUNNER_TEMP/changed"
+          grep -E '\.test\.tsx?$' "$RUNNER_TEMP/changed" > "$RUNNER_TEMP/tests"
+          wc -l "$RUNNER_TEMP/changed" "$RUNNER_TEMP/tests"
+
+      - uses: ./.github/actions/setup-ci-deps
+
+      - name: Format, lint and types
+        run: xargs -a "$RUNNER_TEMP/changed" vp run check
+
+      - name: Translations
+        if: ${{ !cancelled() }}
+        run: vp run i18n:check
+
+      - name: Tests of what the patches change
+        if: ${{ !cancelled() }}
+        run: xargs -a "$RUNNER_TEMP/tests" vp test run
