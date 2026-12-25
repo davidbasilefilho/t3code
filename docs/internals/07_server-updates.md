@@ -100,6 +100,24 @@ Once the launcher accepts the update there is no deadline either: it stops the s
 copy takes, so only its exit reopens the gate. The desktop app has no such window, because this server
 commits a waiting desktop update itself. A client that committed one would leave a gap after the check.
 
+## Holding tool calls for a restart
+
+`t3 prepare-restart` serves an installer outside this repository on a server that always has a thread
+working, where waiting for idle threads never ends. It holds Claude's next tool call in a `PreToolUse`
+hook, and recovery continues the turn after the restart. Three things are easy to break:
+
+- When Claude Code is told to end while a call is held, it records the call as refused by the user,
+  and the continued thread obeys that. The SDK also ends it when the message stream is interrupted,
+  before any session finalizer. So a stopping server kills the process as the SDK aborts the hook. A
+  killed process leaves no result, which the resumed session reads as cut off.
+- A hook that outlasts its own timeout also ends the call unrun. That timeout must stay above the
+  longest hold.
+- A call that waits for another agent (`Agent`, `t3_thread_wait`) cannot end while that agent's calls
+  are held, so it does not count as running. A new tool that waits this way belongs in that list.
+
+The `RestartGate` closes only for the last check. Closing it for the whole wait would hold back the
+answers the wait is for.
+
 ## Recovering interrupted threads
 
 - On startup, retire effects tied to the lost process before admitting new work.

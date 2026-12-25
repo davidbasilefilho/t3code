@@ -48,6 +48,7 @@ import {
   detachClaudeCompactionTask,
   isUnusedClaudeCompaction,
 } from "./claudePreparedCompaction.ts";
+import { ClaudeToolHold } from "./claudeToolHold.ts";
 
 import { imageMimeTypeFromBytes } from "@t3tools/shared/image";
 import { viewedImagePreviewPath } from "@t3tools/shared/mediaPreview";
@@ -75,6 +76,7 @@ import {
   getSubagentMessages,
   type GetSubagentMessagesOptions,
   type HookCallback,
+  type HookCallbackMatcher,
   type McpServerStatus as ClaudeMcpServerStatus,
   query,
   resolveSettings as resolveClaudeSettings,
@@ -2152,6 +2154,7 @@ export const makeClaudeQueryRunner = (
       const spawnClaudeCodeProcess = (spawnOptions: ClaudeSpawnOptions) => {
         const child = spawnProcess(spawnOptions);
         spawnedProcess = child;
+        input.onSpawn?.(child);
         if (stdio) {
           child.once("error", stdio.close);
         }
@@ -3058,6 +3061,7 @@ export function makeClaudeQueryOptions(input: {
   readonly onUserDialog?: ClaudeQueryOptions["onUserDialog"];
   readonly onElicitation?: ClaudeQueryOptions["onElicitation"];
   readonly onStop?: HookCallback;
+  readonly beforeTool?: HookCallbackMatcher;
   readonly supportedDialogKinds?: ClaudeQueryOptions["supportedDialogKinds"];
   readonly allowDangerouslySkipPermissions?: boolean;
   readonly appendSystemPromptFileText?: string;
@@ -3238,7 +3242,10 @@ export function makeClaudeQueryOptions(input: {
         ...launchAppendSystemPrompt,
       ].join("\n\n"),
     },
-    ...(deviceInstructions || browserInstructions || input.onStop !== undefined
+    ...(deviceInstructions ||
+    browserInstructions ||
+    input.onStop !== undefined ||
+    input.beforeTool !== undefined
       ? {
           hooks: {
             ...(deviceInstructions || browserInstructions
@@ -3260,6 +3267,7 @@ export function makeClaudeQueryOptions(input: {
                 }
               : {}),
             ...(input.onStop === undefined ? {} : { Stop: [{ hooks: [input.onStop] }] }),
+            ...(input.beforeTool === undefined ? {} : { PreToolUse: [input.beforeTool] }),
           },
         }
       : {}),
@@ -7052,6 +7060,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
   // Only keep a digest. Commands, URLs and environment values can contain credentials.
   const stalledMcpServers = new Map<string, number>();
   const mcpSessions = yield* McpProviderSessions.McpProviderSessions;
+  const toolHold = yield* ClaudeToolHold;
   const gatewaySignInRequired = (threadId: ThreadId, server: string) =>
     mcpSessions
       .read(threadId)
@@ -16538,6 +16547,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
           if (mcpSession?.refreshGatewayTools && !isClaudeProviderContinuationTurn(turnInput)) {
             mcpSession = yield* mcpSession.refreshGatewayTools(turnInput.appThread);
           }
+          const toolCalls = toolHold.session(turnInput.threadId);
           // Claude Code defers its goal Stop hook only for its own background tasks, so a goal
           // re-prompts in a loop while T3 work that will wake this thread is still running.
           const onStop: HookCallback = (hookInput) =>
@@ -16895,10 +16905,11 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               : {
                   allowDangerouslySkipPermissions: queryPolicy.allowDangerouslySkipPermissions,
                 }),
-            canUseTool,
+            canUseTool: toolCalls.askingPermission(canUseTool),
             onUserDialog,
             onElicitation,
             onStop,
+            beforeTool: toolCalls.beforeTool,
             supportedDialogKinds: ["resume_return"],
             ...(appendSystemPromptFileText === undefined ? {} : { appendSystemPromptFileText }),
             ...(toolSearchOverride === undefined ? {} : { toolSearchOverride }),
@@ -16946,6 +16957,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
                   providerSessionId: input.providerSessionId,
                   options: queryOptions,
                   mcpSession,
+                  onSpawn: toolCalls.spawned,
                   ...(canRetryMcp &&
                     stalledMcpServers.size > 0 && {
                       forgetMcpTimeouts: () => stalledMcpServers.clear(),
@@ -17070,6 +17082,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             Stream.runForEach((message) =>
               sdkMessageLock.withPermits(1)(
                 Effect.gen(function* () {
+                  toolCalls.observe(message);
                   if (
                     message.type === "system" &&
                     (message.subtype === "task_started" ||
@@ -17246,6 +17259,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             ),
             Effect.exit,
             Effect.tap(() => Effect.sync(() => (context.streamEnded = true))),
+            Effect.tap(() => Effect.sync(toolCalls.closed)),
             Effect.flatMap(
               Effect.fnUntraced(function* (exit: ClaudeQueryStreamExit) {
                 if (exit._tag === "Failure") {
