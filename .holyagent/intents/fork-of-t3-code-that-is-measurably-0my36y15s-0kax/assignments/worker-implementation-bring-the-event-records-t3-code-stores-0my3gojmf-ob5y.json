@@ -9,7 +9,7 @@
   },
   "slug": "bring-the-event-records-t3-code-stores",
   "objective": "Bring the event records T3 Code stores in a day of heavy use from 79.0 MiB to at most 40, then try for 25, with no loss of history the user can see. The user picked both numbers, on the reference day (the first 45,893 events of 25 Dec 2026 UTC, payload_json of orchestration_events). The design is sized and not written: read ~/.local/share/t3code-fork/areas/storage/notes.md in full first, it holds the findings, the limits, the measuring scripts and the traps. A private copy of the reference day is already in areas/storage/reference (read only, make a working copy for writes), so no new copy of the live database is needed. The first step is tool output not stored in the event and restored on read from the turn item table; the second is dropping older updates of the same item where no reader needs them, which needs the listed readers read first. Then settle the two small started changes (the WAL age sync and the repeated tool update): keep only what a paired measurement shows as a gain. Also say what the change does to the time of a write and of opening a long thread, because smaller records must not make either slower.",
-  "state": "Running",
+  "state": "Cancelled",
   "scope": [],
   "constraints": [
     "tem muita tool call demorando / mas o hillclimb é pra cobrir tudo / em cada parte do projeto",
@@ -93,7 +93,17 @@
     "tier": "default",
     "kind": "writer",
     "dispatchedTier": "default",
-    "startedAt": "2026-12-25T20:47:07.096Z"
+    "startedAt": "2026-12-25T20:47:07.096Z",
+    "finishedAt": "2026-12-25T21:57:54.232Z"
+  },
+  "result": "interrupted",
+  "usage": {
+    "input": 116,
+    "cacheRead": 14588400,
+    "cacheWrite": 352575,
+    "output": 74138,
+    "calls": 57,
+    "apiEquivalentUsd": 7.221504
   },
   "createdAt": "2026-12-25T20:47:07.096Z"
 }
