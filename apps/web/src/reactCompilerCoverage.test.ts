@@ -24,11 +24,14 @@ const slowFiles = new Set(["apps/web/src/components/ChatView.tsx"]);
 
 const compile = async (file: string) => {
   const absolute = NodePath.join(repoRoot, file);
-  const result = await transform(absolute, NodeFS.readFileSync(absolute, "utf8"), {
+  const source = NodeFS.readFileSync(absolute, "utf8");
+  const result = await transform(absolute, source, {
     jsx: { runtime: "automatic", development: false, refresh: false },
     reactCompiler: { reportDiagnostics: true },
   });
   const bailouts = result.errors.map((error) => error.codeframe ?? error.message);
+  // The compiler skips a component that contains `using` without a diagnostic.
+  if (file.endsWith(".tsx")) bailouts.push(...(source.match(/^ +(?:await )?using .*$/gm) ?? []));
   expect(bailouts).toEqual([]);
 };
 
