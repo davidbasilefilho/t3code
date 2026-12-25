@@ -559,7 +559,7 @@ export const probeRemoteEditors = DesktopIpc.makeIpcMethod({
 export const pasteAsText = DesktopIpc.makeIpcMethod({
   channel: IpcChannels.PASTE_AS_TEXT_CHANNEL,
   payload: Schema.UndefinedOr(Schema.String),
-  result: Schema.Void,
+  result: Schema.Boolean,
   handler: Effect.fn("desktop.ipc.window.pasteAsText")(function* (threadPopoutName, event) {
     const electronWindow = yield* ElectronWindow.ElectronWindow;
     const window = yield* electronWindow.main;
@@ -569,7 +569,7 @@ export const pasteAsText = DesktopIpc.makeIpcMethod({
       window.value.isDestroyed() ||
       window.value.webContents.id !== event.sender.id
     ) {
-      return;
+      return false;
     }
     // The app prepared one window for this paste: the main window, or the pop-out it names. The
     // keyboard can move while the request is on its way, and another window is not prepared.
@@ -585,7 +585,9 @@ export const pasteAsText = DesktopIpc.makeIpcMethod({
       Electron.BrowserWindow.fromWebContents(focused) === target.value
     ) {
       focused.paste();
+      return true;
     }
+    return false;
   }),
 });
 
