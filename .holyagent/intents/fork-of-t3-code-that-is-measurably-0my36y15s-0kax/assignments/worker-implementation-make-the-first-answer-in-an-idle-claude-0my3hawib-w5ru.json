@@ -9,7 +9,7 @@
   },
   "slug": "make-the-first-answer-in-an-idle-claude",
   "objective": "Make the first answer in an idle Claude thread start much sooner by starting its Claude process while the user writes the message instead of after he sends it. Measured on real use: T3 Code releases an idle session two minutes after its last turn, and opening it again takes 1.8 to 2.5 s (15 openings; new threads 0.3 to 0.6 s). About 1.4 s of that is Claude connecting to all of the user MCP servers before the first request, which T3 Code asks for on purpose (MCP_CONNECTION_NONBLOCKING=0 on resume, upstream PR 34822, so the agent is not told its tools vanished); that behavior must stay. The user picked the goal: first word in 0.70 s without the time of the model, then 0.55 s. Wanted behavior: when the person starts writing in the composer of a thread whose session was released, the server opens the session and its Claude process as the next turn would, and the turn that follows uses it. The process opened early must be the one the turn would have opened (same model, effort, access mode, folder, servers); if anything differs when the message arrives, the turn opens its own as today. An early session nobody uses is released by the ordinary idle rule, so memory does not grow: this PC is short of memory. Findings, for the reader to check: ClaudeAdapter.ts openQuery and startTurn hold the opening and the reuse by queryIdentity, ProviderSessionManager.ts holds the idle release and holdForTurnStart, ProviderTurnStartService.start drives a turn. Upstream PR 51988 (closed, part of a stack of 6,700 lines) had a draft prewarmer for new threads; read it for ideas, not as a base. Prefer the smallest design; providers other than Claude need a decision each, and not supported is a valid one.",
-  "state": "Ready",
+  "state": "Running",
   "scope": [],
   "constraints": [
     "tem muita tool call demorando / mas o hillclimb é pra cobrir tudo / em cada parte do projeto",
@@ -79,5 +79,11 @@
     "c1",
     "c2"
   ],
+  "specialist": {
+    "direct": true,
+    "model": "opus",
+    "effort": "low",
+    "startedAt": "2026-12-25T21:04:37.434Z"
+  },
   "createdAt": "2026-12-25T21:04:30.227Z"
 }
