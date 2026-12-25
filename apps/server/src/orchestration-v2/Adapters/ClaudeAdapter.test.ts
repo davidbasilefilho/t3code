@@ -74,6 +74,7 @@ import * as Tool from "effect/ai/Tool";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
@@ -118,6 +119,7 @@ import * as ProviderInstallationGate from "../../provider/ProviderInstallationGa
 import { withInlineContext } from "../ContextHandoffDelivery.ts";
 import { WorkflowAgentTranscriptReadObserver } from "../workflowAgentTranscript.ts";
 import * as ClaudeAdapter from "./ClaudeAdapter.ts";
+import { ClaudeToolHold, make as makeClaudeToolHold, TOOL_HOLD_LIMIT } from "./claudeToolHold.ts";
 import {
   ClaudeSdkFrames,
   claudeRunnerError,
@@ -1856,6 +1858,96 @@ describe("ClaudeAdapter approvals, permissions, settings restrictions & plan mod
       },
     ]);
   });
+
+  it.effect("a tool hold lets running calls finish, starts no other, and leaves no refusal", () =>
+    Effect.gen(function* () {
+      const hold = makeClaudeToolHold();
+      const h = yield* makeClaudeHarness({
+        runtimePolicy: { runtimeMode: "auto-accept-edits" },
+      }).pipe(Effect.provideService(ClaudeToolHold, hold));
+      yield* h.startTurn("Run the checks.");
+      const matcher = h.claude.latestOptions()?.hooks?.PreToolUse?.[0];
+      assert.isAbove(matcher?.timeout ?? 0, Duration.toSeconds(TOOL_HOLD_LIMIT));
+      const started: string[] = [];
+      // oxlint-disable-next-line effecttsgo/abort-controller-in-effect -- The SDK, not the test fiber, aborts the hook.
+      const abort = new AbortController();
+      const ask = (id: string, agentId?: string) =>
+        Effect.promise(async () => {
+          await matcher!.hooks[0]!(
+            {
+              hook_event_name: "PreToolUse",
+              session_id: NATIVE_SESSION,
+              transcript_path: "",
+              cwd: "/",
+              tool_name: "Bash",
+              tool_input: { command: id },
+              tool_use_id: id,
+              ...(agentId === undefined ? {} : { agent_id: agentId }),
+            },
+            id,
+            { signal: abort.signal },
+          );
+          started.push(id);
+        });
+      const heldIds = () =>
+        hold.calls().held.map(({ input }) => Reflect.get(Object(input), "command"));
+      const awaitCalls = (done: () => boolean) =>
+        hold.changes.pipe(
+          Stream.merge(Stream.make(undefined)),
+          Stream.takeUntil(done),
+          Stream.runDrain,
+        );
+
+      yield* ask("running");
+      yield* ask("approved-later");
+      const approval = yield* h.claude
+        .requestToolPermission({
+          toolName: "Bash",
+          toolInput: { command: "approved-later" },
+          toolUseID: "approved-later",
+        })
+        .pipe(Effect.forkScoped);
+      const request = yield* h.harness.awaitRequest();
+      assert.deepEqual(started, ["running", "approved-later"]);
+      // A call that waits for an approval is not running.
+      assert.lengthOf(hold.calls().running, 1);
+
+      const pending = yield* Scope.make();
+      yield* hold.hold.pipe(Scope.provide(pending));
+      const main = yield* Effect.forkScoped(ask("main"));
+      const subagent = yield* Effect.forkScoped(ask("subagent", "agent-1"));
+      yield* h.runtime.respondToRuntimeRequest({ requestId: request.id, decision: "accept" });
+      yield* h.claude.emitAndWait(F.toolResult({ toolUseId: "running", content: "done" }));
+      yield* awaitCalls(() => heldIds().length === 3 && hold.calls().running.length === 0);
+      assert.sameMembers(heldIds(), ["main", "subagent", "approved-later"]);
+      assert.deepEqual(started, ["running", "approved-later"]);
+
+      yield* Scope.close(pending, Exit.void);
+      assert.equal((yield* Fiber.join(approval))?.behavior, "allow");
+      yield* Fiber.join(main);
+      yield* Fiber.join(subagent);
+      assert.sameMembers(started.slice(2), ["main", "subagent"]);
+      assert.lengthOf(hold.calls().running, 3);
+
+      // The server stops: the CLI must die before the SDK tells it to end, and nothing may start.
+      const stopping = yield* Scope.make();
+      yield* hold.hold.pipe(Scope.provide(stopping));
+      const killed: string[] = [];
+      h.claude.openedInputs()[0]?.onSpawn?.({
+        kill: (signal) => {
+          killed.push(`${signal} with ${started.length} started`);
+          return true;
+        },
+      });
+      yield* Effect.forkScoped(ask("cut"));
+      yield* awaitCalls(() => heldIds().includes("cut"));
+      process.emit("SIGTERM");
+      yield* Scope.close(stopping, Exit.void);
+      assert.deepEqual(heldIds(), ["cut"]);
+      abort.abort();
+      assert.deepEqual(killed, ["SIGKILL with 4 started"]);
+    }).pipe(Effect.provide(layerAdapterTest)),
+  );
 
   it.effect("Auto-accept edits asks before a Bash command instead of allowing it", () =>
     Effect.gen(function* () {
