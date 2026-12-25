@@ -9,7 +9,7 @@
   },
   "slug": "shorten-what-the-user-waits-for-when-t3",
   "objective": "Shorten what the user waits for when T3 Code reads a pull request from GitHub, and stop the reads that repeat for nothing. Your earlier findings: when a workflow run waits for approval, getPullRequestChecks returns null, so each checks poll wastes a query of about 600 ms and then reads the full detail (18 of 18 in the trace); listWorkflowRunsRequiringApproval reads runs (about 400 ms) and then branch heads (about 380 ms) one after the other; a pull request view takes a median of 1.5 s for its detail and 2.2 s for its checks. Go through the other forges' packages for the same patterns, and list each with its cost or say that it could not be measured.",
-  "state": "Running",
+  "state": "Cancelled",
   "scope": [],
   "constraints": [
     "tem muita tool call demorando / mas o hillclimb é pra cobrir tudo / em cada parte do projeto / inclusive requests para servidores na internet e tals e tudo / separe os prs corretamente",
@@ -73,7 +73,17 @@
     "effort": "low",
     "dispatchedTier": "default",
     "raiseReason": "Continues the same agent and its context",
-    "startedAt": "2026-12-25T20:34:49.205Z"
+    "startedAt": "2026-12-25T20:34:49.205Z",
+    "finishedAt": "2026-12-25T20:42:38.413Z"
+  },
+  "result": "stopped",
+  "usage": {
+    "input": 174,
+    "cacheRead": 15533844,
+    "cacheWrite": 760224,
+    "output": 126932,
+    "calls": 85,
+    "apiEquivalentUsd": 9.447225
   },
   "createdAt": "2026-12-25T20:34:49.205Z"
 }
