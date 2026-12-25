@@ -9,7 +9,7 @@
   },
   "slug": "make-every-wait-t3-code-adds-around-an",
   "objective": "Make every wait T3 Code adds around an agent's turn clearly shorter, for all providers it supports and Claude first: from the user's message to the first word, from a tool call the model makes to its start, from its end to the next step, T3 Code's own MCP tools, and the delivery of a message the user sends while the agent works. The goal is every such wait, not only the findings here. Case the user just reported: his message showed 'Steer, waiting to be read' for over half a minute. The agent had made two calls in one message, a shell command that slept 60 s and then a T3 Code tool call. scheduleSteerBackgroundMoves in ClaudeAdapter.ts moves a running command to the background to deliver a message, but gives up when a later call of the same batch exists (hasLaterCallInBatch), because that call would start before the command it may depend on ends. An idea to check: move it anyway and answer the later calls of the batch, through the PreToolUse hook, with a plain note that they did not run because the user wrote, so the model reads the message and decides again. The hook is in this branch (claudeToolHold.ts). Also from real use: of 1,146 s shown on T3 Code's own tool calls, 806 s were spent waiting behind another call of the same message, and the interface shows a waiting call as running and counts the wait as its time; the PreToolUse hook fires when a call really starts, so the true start could be recorded and shown. T3 Code's own MCP server answers in 12.6 ms (median). Storage, processes and git, interface rendering and requests to the internet belong to other assignments.",
-  "state": "Running",
+  "state": "Cancelled",
   "scope": [],
   "constraints": [
     "tem muita tool call demorando / mas o hillclimb é pra cobrir tudo / em cada parte do projeto / inclusive requests para servidores na internet e tals e tudo / separe os prs corretamente",
@@ -75,7 +75,17 @@
     "kind": "writer",
     "dispatchedTier": "default",
     "raiseReason": "Open-ended performance target with trade-offs across components",
-    "startedAt": "2026-12-25T20:03:17.050Z"
+    "startedAt": "2026-12-25T20:03:17.050Z",
+    "finishedAt": "2026-12-25T20:42:36.981Z"
+  },
+  "result": "stopped",
+  "usage": {
+    "input": 70,
+    "cacheRead": 3962557,
+    "cacheWrite": 876753,
+    "output": 44565,
+    "calls": 33,
+    "apiEquivalentUsd": 6.723983
   },
   "createdAt": "2026-12-25T20:03:17.050Z"
 }
