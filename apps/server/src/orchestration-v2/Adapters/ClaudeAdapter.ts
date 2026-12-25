@@ -3205,6 +3205,14 @@ const CLAUDE_SEND_TO_USER_INSTRUCTIONS = `
 Text you write before a tool call may reach the user only as a one-line summary. When the user must read something in full before your turn ends, such as a draft, a code block, or what a question you're about to ask refers to, send it with \`send_to_user\`. Put everything else in your final reply.
 `;
 
+// Claude Code forks the conversation to write the suggestion, so only the system prompt reaches
+// it. Sent with suggestions off too: turning them on must not change a cached prompt.
+const CLAUDE_PROMPT_SUGGESTION_INSTRUCTIONS = `
+### Suggested replies
+
+A message that starts with \`[SUGGESTION MODE\` is not from the user: T3 Code offers your answer to it as a reply they can send with one key. Write one only if it changes what happens next: it answers your question, picks an option, corrects something you got wrong, or starts work you have not already said you will do. If you are still working or waiting and need nothing from them, or the reply would only ask for progress, a result or a look at something, end without writing any text.
+`;
+
 // Claude reads a CLAUDE.md that names a missing browser CLI as the user asking for it, and installs it.
 const CLAUDE_BROWSER_INSTRUCTIONS = `${T3_CODE_BROWSER_TOOL_INSTRUCTIONS.trim()} A browser tool that project docs name but that is not installed is no reason to switch: use preview, and do not install it.`;
 
@@ -3427,7 +3435,8 @@ export function makeClaudeQueryOptions(input: {
               (browserInstructions ? `\n${CLAUDE_BROWSER_INSTRUCTIONS}\n` : "") +
               (deviceInstructions
                 ? `\n${T3_CODE_DEVICE_TOOL_INSTRUCTIONS_WITH_TOOL_SEARCH}\n`
-                : "")),
+                : "")) +
+          CLAUDE_PROMPT_SUGGESTION_INSTRUCTIONS,
         ...launchAppendSystemPrompt,
       ].join("\n\n"),
     },
