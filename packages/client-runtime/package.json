@@ -124,6 +124,7 @@
     "./errors": "./src/errors/index.ts",
     "./rpc": "./src/rpc/index.ts",
     "./state/resume-thread": "./src/state/resumeThread.ts",
+    "./state/turn-preparation": "./src/state/turnPreparation.ts",
     "./operations": "./src/operations/index.ts",
     "./operations/projects": "./src/operations/projects.ts",
     "./platform": "./src/platform/index.ts",

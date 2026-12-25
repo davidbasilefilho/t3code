@@ -711,6 +711,11 @@ export interface ProviderAdapterTurnInput {
   }) => Effect.Effect<number>;
 }
 
+export type ProviderAdapterPrepareTurnInput = Pick<
+  ProviderAdapterTurnInput,
+  "agentFeedback" | "appThread" | "threadId" | "providerThread" | "modelSelection" | "runtimePolicy"
+>;
+
 export type ProviderAdapterResumeTurnInput = Omit<
   ProviderAdapterTurnInput,
   "message" | "resume"
@@ -1000,6 +1005,13 @@ export interface ProviderAdapterSessionRuntime {
       readonly providerThread: OrchestrationV2ProviderThread;
     },
   ) => Effect.Effect<boolean, ProviderAdapterError>;
+  /**
+   * Starts the process an idle thread's next turn would start, so that turn finds it running.
+   * Sends nothing to the model. Set `preparesTurns` on the adapter with it.
+   */
+  readonly prepareTurn?: (
+    input: ProviderAdapterPrepareTurnInput,
+  ) => Effect.Effect<void, ProviderAdapterError>;
   readonly startTurn: (
     input: ProviderAdapterTurnInput,
   ) => Effect.Effect<void, ProviderAdapterError>;
@@ -1163,6 +1175,8 @@ export class ProviderAdapter extends Context.Service<
     readonly superseded?: Effect.Effect<void>;
     /** The running process loads helpers from the installation that an update replaces. */
     readonly requiresInstallationWhileRunning?: boolean;
+    /** Its sessions have `prepareTurn`: starting their process is slow enough to do early. */
+    readonly preparesTurns?: boolean;
     /** Start importing code in the background without constructing a session or running the CLI. */
     readonly preload?: Effect.Effect<void>;
     /** Captured before opening each runtime. */

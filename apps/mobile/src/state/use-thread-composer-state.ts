@@ -50,6 +50,7 @@ import {
   submitCodexFeedback,
   type CodexFeedbackSubmission,
 } from "@t3tools/client-runtime/state/threads";
+import { prepareTurnWhileWriting } from "@t3tools/client-runtime/state/turn-preparation";
 import {
   resolveThreadWorkingStartedAt,
   type ThreadStructure,
@@ -1118,6 +1119,14 @@ export function useThreadComposerState(input: {
 
     const threadKey = activeComposerDraftKey(selectedThreadShell);
     setComposerDraftText(threadKey, value);
+    if (latestRun !== null) {
+      prepareTurnWhileWriting(appAtomRegistry, orchestrationEnvironment.prepareTurn, {
+        environmentId: selectedThreadShell.environmentId,
+        threadId: selectedThreadShell.id,
+        serverConfig,
+        draft: value,
+      });
+    }
   };
 
   const {

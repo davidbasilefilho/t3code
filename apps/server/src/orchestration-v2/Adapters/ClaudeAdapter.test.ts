@@ -1604,6 +1604,35 @@ describe("ClaudeAdapter query policy, launch args, MCP config & redaction", () =
       }).pipe(Effect.provide(layerAdapterTest)),
   );
 
+  it.effect("a turn runs on the process prepared for it", () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const configDir = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-claude-ahead-" });
+      const projectDir = path.join(configDir, "projects", "-workspace");
+      yield* fileSystem.makeDirectory(projectDir, { recursive: true });
+      yield* fileSystem.writeFileString(
+        path.join(projectDir, "native-thread-ahead.jsonl"),
+        `{"type":"user","message":{"role":"user","content":"hello"},"sessionId":"native-thread-ahead"}\n`,
+      );
+      const h = yield* makeClaudeHarness({
+        environment: { CLAUDE_CONFIG_DIR: configDir },
+        query: { sessionId: "native-thread-ahead" },
+      });
+      yield* h.runtime.prepareTurn!({
+        appThread: h.thread.appThread,
+        threadId: h.threadId,
+        providerThread: h.providerThread,
+        modelSelection: CLAUDE_TEST_MODEL_SELECTION,
+        runtimePolicy: CLAUDE_TEST_RUNTIME_POLICY,
+      });
+      assert.equal(h.claude.processCount(), 1);
+      yield* h.startTurn("continue", { providerTurnOrdinal: 2, nativeThreadHasTurns: true });
+      assert.equal(h.claude.processCount(), 1);
+      assert.equal(h.claude.latestOptions()?.resume, "native-thread-ahead");
+    }).pipe(Effect.provide(layerAdapterTest)),
+  );
+
   it.effect(
     "a thread moved to an instance whose Claude home has no transcript for its session does not resume that session",
     () =>
