@@ -961,7 +961,10 @@ const layerBase: Layer.Layer<
               prefix: itemPosition?.writes ?? [],
               insert: insert.statement,
               payloadLength: insert.payloadJson.length,
-              projections,
+              projections:
+                insert.deleteReplaced === undefined
+                  ? projections
+                  : [...projections, insert.deleteReplaced],
             });
           }
           return yield* coordinator.barrier(writeProgress(writes), [event.threadId]);
