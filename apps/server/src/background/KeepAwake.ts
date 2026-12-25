@@ -246,9 +246,9 @@ export const hasProviderWork = Effect.gen(function* () {
  * ends with the process, and it does not continue by itself. A queued message counts because
  * recovery pauses the queue, unless it is paused already.
  */
-export const restartBlockers = Effect.gen(function* () {
+export const restartBlockedThreads = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
-  const rows = yield* sql<{ readonly threads: number; readonly needsInput: number }>`
+  return yield* sql<{ readonly threadId: string; readonly needsInput: number }>`
     WITH blocked AS (
       SELECT run.thread_id
       FROM orchestration_v2_projection_runs AS run
@@ -276,8 +276,8 @@ export const restartBlockers = Effect.gen(function* () {
         AND thread.deleted_at IS NULL
     )
     SELECT
-      COUNT(*) AS threads,
-      COUNT(*) FILTER (WHERE EXISTS (
+      blocked.thread_id AS "threadId",
+      (EXISTS (
         SELECT 1 FROM orchestration_v2_projection_runtime_requests AS request
         WHERE request.status = 'pending'
           AND request.kind NOT IN ('dynamic_tool_call', 'auth_refresh')
@@ -309,12 +309,18 @@ export const restartBlockers = Effect.gen(function* () {
       )) AS "needsInput"
     FROM blocked
   `.pipe(NodeSqliteClient.readOnly);
-  return rows[0] ?? { threads: 0, needsInput: 0 };
 });
+
+export const restartBlockers = restartBlockedThreads.pipe(
+  Effect.map((threads) => ({
+    threads: threads.length,
+    needsInput: threads.filter(({ needsInput }) => needsInput === 1).length,
+  })),
+);
 
 const changesWork = (event: OrchestrationV2DomainEvent) => workEvents.has(event.type);
 
-const changesRestartBlockers = (event: OrchestrationV2DomainEvent) =>
+export const changesRestartBlockers = (event: OrchestrationV2DomainEvent) =>
   changesWork(event) ||
   event.type === "runtime-request.updated" ||
   event.type === "subagent.updated" ||
