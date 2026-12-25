@@ -9,7 +9,7 @@
   },
   "slug": "make-the-t3-code-interface-web-and-the",
   "objective": "Make the T3 Code interface (web and the desktop shell around it) cost clearly less and respond faster while several agent sessions stream: opening the app and a long thread, switching threads, streaming text and tool calls, typing, idle cost, memory and the data sent over the websocket. The goal is every part of the interface that costs the user time, processor, graphics or memory, not only the findings here. Findings so far, to check: the desktop renderer used 27 s of processor time and 280 MB in its first 284 s, about a tenth of a core, and the graphics process 17 s, with three sessions active. A comparison of the official and the patched build with scripts/metrics/web may already have results.",
-  "state": "Running",
+  "state": "Cancelled",
   "scope": [],
   "constraints": [
     "tem muita tool call demorando / mas o hillclimb é pra cobrir tudo / em cada parte do projeto / inclusive requests para servidores na internet e tals e tudo / separe os prs corretamente",
@@ -74,7 +74,17 @@
     "effort": "low",
     "dispatchedTier": "default",
     "raiseReason": "Open-ended performance target with trade-offs across components",
-    "startedAt": "2026-12-25T20:03:17.557Z"
+    "startedAt": "2026-12-25T20:03:17.557Z",
+    "finishedAt": "2026-12-25T20:42:37.640Z"
+  },
+  "result": "stopped",
+  "usage": {
+    "input": 90,
+    "cacheRead": 9324956,
+    "cacheWrite": 1055687,
+    "output": 65463,
+    "calls": 44,
+    "apiEquivalentUsd": 8.453046
   },
   "createdAt": "2026-12-25T20:03:17.557Z"
 }
