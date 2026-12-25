@@ -1152,11 +1152,10 @@ it.layer(layerTest)("EventSinkV2 streaming, guards, and atomicity", (it) => {
       }
 
       const persisted = yield* store.read({ threadId: thread.id }).pipe(Stream.runCollect);
-      const fullEvent = persisted.find((stored) => stored.sequence === completed!.sequence)!.event;
-      if (fullEvent.type !== "turn-item.updated" || fullEvent.payload.type !== "dynamic_tool") {
-        assert.fail("Expected persisted dynamic_tool turn-item.updated event");
-      }
-      assert.deepEqual(fullEvent.payload.output, output);
+      assert.deepEqual(
+        persisted.find((stored) => stored.sequence === completed!.sequence),
+        live[0],
+      );
       const detail = (yield* projections.getThreadProjection(thread.id)).turnItems.find(
         (item) => item.id === tool.id,
       );
