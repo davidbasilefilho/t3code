@@ -249,8 +249,6 @@ export interface ClaudeAgentSdkQuerySession {
     ClaudeAgentSdkQueryRunnerError
   >;
   readonly interrupt: Effect.Effect<void, ClaudeAgentSdkQueryRunnerError>;
-  /** Ends the running reply. Unlike `interrupt`, the process goes on with the prompts it holds. */
-  readonly cutReply: Effect.Effect<void, ClaudeAgentSdkQueryRunnerError>;
   readonly close: Effect.Effect<void, ClaudeAgentSdkQueryRunnerError>;
   /** Completes once the CLI process has exited, after its last transcript write. */
   readonly exited?: Effect.Effect<void>;
@@ -277,7 +275,8 @@ export class ClaudeAgentSdkQueryRunnerError extends Schema.TaggedError<ClaudeAge
 
 export interface ClaudeAgentSdkSessionForkInput {
   readonly sessionId: string;
-  readonly options: ForkSessionOptions;
+  /** `readHead: false` skips reading the whole copy back for its `headMessageId`. */
+  readonly options: ForkSessionOptions & { readonly readHead?: boolean };
   readonly environment: NodeJS.ProcessEnv;
   readonly threadId: ThreadId;
   readonly providerSessionId: OrchestrationV2ProviderSession["id"];
