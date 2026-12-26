@@ -262,7 +262,9 @@ news() {
   local file version now left checks
   note_installed
   file=$home/builds/$(<"$home/nightly-version")-$(g rev-parse --short=12 refs/heads/patched/nightly)/T3-Code.AppImage
-  [[ ! -f $file ]] || return 0
+  # Built but not on offer means the PC went down in between.
+  [[ ! -f $file || ! -f $home/feed/nightly-linux.yml ||
+    ! $file -ef $home/feed/$(sed -n 's/^path: //p' "$home/feed/nightly-linux.yml") ]] || return 0
   [[ $(<"$home/nightly-version") != "$(cat "$home/installed-version" 2>/dev/null)" ]] || return 0
   # Only a version that passed its checks in GitHub Actions. While they run, the next round of the timer asks again.
   checks=$(gh run list -R davidbasilefilho/t3code --workflow patched-nightly.yml -c "$(g rev-parse refs/heads/patched/nightly)" \
