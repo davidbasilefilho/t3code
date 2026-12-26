@@ -1,0 +1,401 @@
+#!/bin/bash
+# t3code-fork: keeps my T3 Code fork on GitHub in step with the original, and builds the version with my patches.
+#
+#   main, stable, nightly  exact copies of the original: its main, and what its latest stable and nightly were built from
+#   mine/<number>-<name>  my patches, one per branch, applied in name order
+#   patched/<channel>   the channel with my patches on top, one commit each under its author's name, without the
+#                       original's CI, releases and paid review bots
+#
+# patched/stable and patched/nightly are what I run. They sit on published versions because T3 Code refuses a database
+# newer than itself, so the official version with the same base can always open mine. A patch that no longer fits a channel is left out
+# with a warning, and one the original took in adds nothing and drops out. t3code-fork.timer runs `sync`.
+#
+#   t3code-fork sync      follow the original, compose and publish the branches
+#   t3code-fork build [nightly|stable]   build the app from that channel, without touching the installed one
+#   t3code-fork install [nightly|stable]   build it, then restart T3 Code into it
+#   t3code-fork news      what the timer runs: sync, build a new nightly while the PC is free, and offer it in a notification
+#   t3code-fork official [nightly|stable]  the way back: restart T3 Code into the original's build of the same version
+#
+# A restart lets each Claude session finish its command, and T3 Code continues them after. It waits for the game to close, saves the app and the database first,
+# and goes back to both by itself when the new app does not come up.
+set -euo pipefail
+
+home=$HOME/.local/share/t3code-fork
+repo=$HOME/dev/t3code
+export GIT_TERMINAL_PROMPT=0
+g() { git -C "$repo" "$@"; }
+
+channels=(main stable nightly)
+
+# What only serves the company behind the original: its CI, releases, stores, previews and paid review bots. My branches
+# leave it out, main and nightly keep it. One of the server's tests reads the triage playbook, and my own checks use the
+# setup action, so those stay.
+company=(.github .macroscope .coderabbit.config.ts .vercelignore packaging/aur ':!.github/triage/PLAYBOOK.md'
+  ':!.github/actions/setup-ci-deps')
+
+# The mine/* branches are written against main, so that is where each one leaves the original.
+base_of() { g merge-base "$1" refs/remotes/upstream/main; }
+
+# commit_step <tree> <parent> <branch> <base>: one commit per patch, with the title and author of the branch's first own
+# commit, not of a merge that only kept it up to date. git branch --edit-description gives it another title.
+commit_step() {
+  local tree=$1 parent=$2 branch=$3 first subject
+  first=$(g rev-list --reverse --no-merges "$4..$branch" --not refs/remotes/upstream/main | sed -n 1p)
+  first=${first:-$(g rev-parse "$branch")}
+  subject=$(g config --get "branch.$branch.description" | sed -n 1p) || :
+  subject=${subject:-$(g show -s --format=%s "$first")}
+  GIT_AUTHOR_NAME=$(g show -s --format=%an "$first") GIT_AUTHOR_EMAIL=$(g show -s --format=%ae "$first") \
+    GIT_AUTHOR_DATE=$(g show -s --format=%aI "$first") GIT_COMMITTER_DATE=$(g show -s --format=%cI "$branch") \
+    git -C "$repo" -c commit.gpgsign=false commit-tree "$tree" -p "$parent" -m "$subject" -m "From $branch"
+}
+
+# prune <commit> <channel>: prints the commit's tree without the company's files, and with my checks on nightly.
+prune() {
+  local index=$home/prune.index checks
+  rm -f "$index"
+  GIT_INDEX_FILE=$index g read-tree "$1"
+  GIT_INDEX_FILE=$index g ls-files -z -- "${company[@]}" | GIT_INDEX_FILE=$index g update-index -z --force-remove --stdin
+  if [[ $2 == nightly ]] && checks=$(g rev-parse -q --verify refs/heads/fork/sync:checks.yml); then
+    GIT_INDEX_FILE=$index g update-index --add --cacheinfo "100644,$checks,.github/workflows/patched-nightly.yml"
+  fi
+  GIT_INDEX_FILE=$index g write-tree
+  rm -f "$index"
+}
+
+compose() {
+  local channel=$1 up now base branch below tree last result number in=() out=() merged=()
+  up=$(g rev-parse "refs/heads/$channel")
+  now=$up
+  while read -r branch; do
+    base=$(base_of "$branch")
+    # The original may take a pull request in a changed form, which would clash with the copy I carry.
+    number=${branch##*-pr}
+    if [[ $number =~ ^[0-9]+$ && -n $(g log -1 --format=%h -F --grep="(#$number)" "$base..$up") ]]; then
+      merged+=("$branch")
+      continue
+    fi
+    # A patch made on top of another one of mine adds only its own part.
+    for below in "${in[@]}"; do
+      ! g merge-base --is-ancestor "$below" "$branch" || base=$below
+    done
+    if tree=$(g merge-tree --write-tree --no-messages --merge-base="$base" "$now" "$branch" 2>/dev/null); then
+      [[ $tree != "$(g rev-parse "$now^{tree}")" ]] || continue
+      now=$(commit_step "$tree" "$now" "$branch" "$base")
+      in+=("$branch")
+    else
+      out+=("$branch")
+    fi
+  done < <(g for-each-ref --sort=refname --format='%(refname:short)' refs/heads/mine/)
+  tree=$(prune "$now" "$channel")
+  now=$(GIT_COMMITTER_DATE=$(g show -s --format=%cI "$now") GIT_AUTHOR_DATE=$(g show -s --format=%cI "$now") \
+    git -C "$repo" -c commit.gpgsign=false commit-tree "$tree" -p "$now" -m "chore: leave out the original's CI, releases and review bots")
+  last=$(g rev-parse -q --verify "refs/heads/patched/$channel") || last=
+  if [[ -z $last ]]; then
+    result=$now
+  elif [[ $(g rev-parse "$last^{tree}") == "$tree" ]] && g merge-base --is-ancestor "$up" "$last"; then
+    result=$last
+  else
+    # The last published version is a second parent, so patched/* only moves forward.
+    result=$(git -C "$repo" -c commit.gpgsign=false commit-tree "$tree" -p "$now" -p "$last" \
+      -m "chore: apply the fork's patches to $channel ${up:0:12}" \
+      -m "Upstream: $up"$'\n'"Left out by a conflict: ${out[*]:-none}"$'\n'"Merged by the original: ${merged[*]:-none}")
+  fi
+  g update-ref "refs/heads/patched/$channel" "$result"
+  echo "$channel: oficial ${up:0:12}, com os patches ${result:0:12}" >&2
+  echo "  aplicados: ${in[*]:-nenhum}" >&2
+  echo "  já no original: ${merged[*]:-nenhum}" >&2
+  echo "  de fora (conflito): ${out[*]:-nenhum}" >&2
+  printf '%s\n' "${out[@]}" >"$home/$channel-left-out"
+}
+
+# fetch_release <channel> <jq filter> <tag pattern>: points the channel at the commit of its latest published version.
+fetch_release() {
+  local tag
+  tag=$(gh release list -R pingdotgg/t3code --limit 200 --json tagName,isDraft,isPrerelease \
+    -q "[.[] | select(.isDraft | not) | $2 | .tagName][0]")
+  [[ $tag =~ $3 ]] || { echo "Não achei a versão oficial mais nova do canal $1." >&2; return 20; }
+  g fetch -q --no-tags upstream "+refs/tags/$tag:refs/t3code-fork/$1"
+  g merge-base --is-ancestor "refs/t3code-fork/$1" refs/remotes/upstream/main || {
+    echo "A versão $tag não faz parte da main do original." >&2
+    return 20
+  }
+  g update-ref "refs/heads/$1" "$(g rev-parse "refs/t3code-fork/$1^{commit}")"
+  echo "${tag#v}" >"$home/$1-version"
+}
+
+sync() {
+  local branch push=() code=0
+  g fetch -q --no-tags upstream '+refs/heads/main:refs/remotes/upstream/main'
+  g fetch -q --no-tags origin '+refs/heads/*:refs/remotes/origin/*'
+  fetch_release stable 'select(.isPrerelease | not)' '^v[0-9.]+$' || return
+  fetch_release nightly 'select(.tagName | contains("-nightly."))' '^v[0-9.]+-nightly\.[0-9.]+$' || return
+  # The checkout may have main open, so it moves the work tree along when it is clean.
+  if [[ $(g branch --show-current) == main ]]; then
+    g merge -q --ff-only refs/remotes/upstream/main
+  else
+    g fetch -q . refs/remotes/upstream/main:refs/heads/main
+  fi
+  for branch in "${channels[@]}"; do compose "$branch"; done
+
+  while read -r branch; do
+    [[ $(g rev-parse "$branch") != "$(g rev-parse -q --verify "refs/remotes/origin/$branch" || :)" ]] || continue
+    if g rev-parse -q --verify "refs/remotes/origin/$branch" >/dev/null &&
+      ! g merge-base --is-ancestor "refs/remotes/origin/$branch" "$branch"; then
+      # Overwriting published history is my call, not the timer's.
+      echo "$branch: o histórico foi reescrito; a cópia no fork ficou como estava." >&2
+      code=30
+      continue
+    fi
+    push+=("refs/heads/$branch:refs/heads/$branch")
+  done < <(g for-each-ref --format='%(refname:short)' refs/heads/main refs/heads/stable refs/heads/nightly refs/heads/mine/ refs/heads/patched/ refs/heads/fork/)
+  ((${#push[@]} == 0)) || g push -q origin "${push[@]}"
+  return "$code"
+}
+
+build() {
+  local channel=${1:-nightly} tree=$home/build version commit out
+  # shellcheck source=/dev/null
+  . "$home/env.sh"
+  # Everything else on this PC goes first.
+  renice -n 15 $$ >/dev/null
+  ionice -c 3 -p $$
+  export CARGO_BUILD_JOBS=4
+  # /tmp is in memory, and the unpacked app takes over 2 GB.
+  export TMPDIR=$home/tmp
+  rm -rf "$TMPDIR"
+  mkdir -p "$TMPDIR"
+  version=$(<"$home/$channel-version")
+  commit=$(g rev-parse "refs/heads/patched/$channel")
+  out=$home/builds/$version-${commit:0:12}
+  if [[ -x $out/T3-Code.AppImage ]]; then
+    echo "$out/T3-Code.AppImage"
+    return
+  fi
+  if [[ -e $tree/.git ]]; then
+    git -C "$tree" checkout -q -f --detach "$commit"
+  else
+    g worktree add -q --detach "$tree" "$commit"
+  fi
+  mkdir -p "$out.tmp"
+  cd "$tree"
+  # The public identifiers of T3 Connect, as the original ships them.
+  cp .env.example .env
+  # The original keeps its app able to run on older systems. Mine only runs here, so this system's libc is the limit.
+  sed -i "s/^const GLIBC_BUILD_CEILING = .*/const GLIBC_BUILD_CEILING = \"$(getconf GNU_LIBC_VERSION | cut -d' ' -f2)\";/" scripts/linux-glibc.ts
+  pnpm install --frozen-lockfile >&2
+  # With no update repository the app has no update feed, so it never replaces itself with the official build.
+  env -u T3CODE_DESKTOP_UPDATE_REPOSITORY -u GITHUB_REPOSITORY RUSTUP_TOOLCHAIN="${RUSTUP_TOOLCHAIN:-$(rustup toolchain list -q | head -1)}" \
+    node scripts/build-desktop-artifact.ts --platform linux --target AppImage --arch x64 \
+    --build-version "$version" --output-dir "$out.tmp" >&2
+  mv "$out.tmp"/*.AppImage "$out.tmp/T3-Code.AppImage"
+  rm -rf "$out"
+  mv "$out.tmp" "$out"
+  rm -rf "$TMPDIR"
+  echo "$out/T3-Code.AppImage"
+}
+
+# news: once it passed its checks, builds the nightly the last sync brought, at most every three hours, and offers it. The notification waits for
+# the click in a unit of its own, so the timer goes on.
+news() {
+  local file version now left checks
+  file=$home/builds/$(<"$home/nightly-version")-$(g rev-parse --short=12 refs/heads/patched/nightly)/T3-Code.AppImage
+  [[ ! -f $file ]] || return 0
+  [[ $(<"$home/nightly-version") != "$(cat "$home/installed-version" 2>/dev/null)" ]] || return 0
+  # Only a version that passed its checks in GitHub Actions. While they run, the next round of the timer asks again.
+  checks=$(gh run list -R davidbasilefilho/t3code --workflow patched-nightly.yml -c "$(g rev-parse refs/heads/patched/nightly)" \
+    --json conclusion,url -q '.[0] | "\(.conclusion) \(.url)"' 2>/dev/null) || return 0
+  case $checks in
+  success\ *) ;;
+  failure\ *)
+    [[ $(cat "$home/failed-checks" 2>/dev/null) == "$checks" ]] ||
+      notify-send -u normal 'T3 Code' "Saiu uma nightly nova, mas a minha versão dela falhou nos testes, então não montei: ${checks#* }" || :
+    echo "$checks" >"$home/failed-checks"
+    return 0
+    ;;
+  *) return 0 ;;
+  esac
+  now=$(date +%s)
+  ((now - $(stat -c %Y "$home/last-news" 2>/dev/null || echo 0) >= 3 * 3600)) || return 0
+  touch "$home/last-news"
+  file=$(build nightly) || {
+    notify-send -u normal 'T3 Code' 'Saiu uma nightly nova, mas não consegui montar a minha versão dela.' || :
+    return 1
+  }
+  official nightly >/dev/null
+  version=$(<"$home/nightly-version")
+  left=$(paste -sd ' ' "$home/nightly-left-out")
+  systemctl --user stop t3code-fork-offer.service 2>/dev/null || :
+  systemd-run --user --collect --quiet --unit=t3code-fork-offer "$HOME/.local/bin/t3code-fork" offer "$version" "${left// /, }"
+}
+
+# offer <version> <patches left out>: runs on its own and holds no lock while it waits for the click.
+offer() {
+  local text="A nightly $1 está pronta, com as minhas mudanças."
+  [[ -z $2 ]] || text+=" Ficaram de fora, por conflito: $2."
+  text+=" Também dá para instalar depois com: t3code-fork install"
+  [[ $(notify-send -u normal -t 0 -A install='Instalar agora' 'T3 Code' "$text") != install ]] ||
+    exec "$HOME/.local/bin/t3code-fork" install nightly
+}
+
+app=$HOME/.local/share/t3code/T3-Code.AppImage
+data=$HOME/.t3/userdata
+db=(statev2.sqlite statev2.sqlite-wal statev2.sqlite-shm)
+
+# official <channel>: prints the original's build of the version the channel is on, downloaded and checked once.
+official() {
+  local version out
+  version=$(<"$home/$1-version")
+  out=$home/official/$version
+  if [[ ! -x $out/T3-Code.AppImage ]]; then
+    rm -rf "$out.tmp"
+    gh release download "v$version" -R pingdotgg/t3code --pattern '*x86_64.AppImage' --dir "$out.tmp" >&2
+    (cd "$out.tmp" && gh release view "v$version" -R pingdotgg/t3code --json assets \
+      -q '.assets[] | select(.name | endswith("x86_64.AppImage")) | (.digest | ltrimstr("sha256:")) + "  " + .name' |
+      sha256sum -c --quiet -) >&2
+    mv "$out.tmp"/*.AppImage "$out.tmp/T3-Code.AppImage"
+    chmod +x "$out.tmp/T3-Code.AppImage"
+    rm -rf "$out"
+    mv "$out.tmp" "$out"
+  fi
+  echo "$out/T3-Code.AppImage"
+}
+
+# The app writes its own process id next to its link handler. It counts only while that process is still the app.
+app_pid() {
+  local pid
+  pid=$(sed -n 's/^pid=//p' "$HOME/.local/share/com.t3tools.T3Code/open-url" 2>/dev/null)
+  [[ $pid =~ ^[0-9]+$ && $(readlink "/proc/$pid/exe" 2>/dev/null) == /tmp/.mount_T3-Cod*/t3code ]] && echo "$pid"
+}
+
+stop_app() {
+  local pid i
+  pid=$(app_pid) || return 0
+  kill "$pid"
+  for ((i = 0; i < 180; i++)); do
+    [[ -e /proc/$pid ]] || return 0
+    sleep 1
+  done
+  echo "O T3 Code não fechou em três minutos, então nada foi trocado." >&2
+  return 1
+}
+
+start_app() {
+  local i
+  systemd-run --user --scope --quiet --collect --slice=app-graphical.slice gtk-launch t3code.desktop >/dev/null 2>&1 9>&-
+  for ((i = 0; i < 90; i++)); do
+    sleep 1
+    if app_pid >/dev/null && curl -fsS -m 2 -o /dev/null http://127.0.0.1:3773/; then
+      # Up for ten more seconds, so a crash right after the start counts as a failure.
+      sleep 10
+      app_pid >/dev/null && curl -fsS -m 2 -o /dev/null http://127.0.0.1:3773/ && return 0
+    fi
+  done
+  return 1
+}
+
+put_app() {
+  cp --reflink=auto "$1" "$app.new"
+  chmod +x "$app.new"
+  mv "$app.new" "$app"
+}
+
+# swap <app file>: runs on its own, outside T3 Code, because T3 Code closes in the middle of it.
+# Lets every Claude thread finish the command it runs and holds its next one, so the restart cuts none off. An app from
+# before my patch 51 cannot be asked, and is stopped as it is.
+hold_work() {
+  local exe server
+  exe=$(sed -n "s/^exe='\(.*\)'$/\1/p" "$HOME/.local/share/com.t3tools.T3Code/open-url") || return 0
+  [[ -x $exe ]] || return 0
+  server=(env ELECTRON_RUN_AS_NODE=1 "$exe" "$(dirname "$exe")/resources/app.asar/apps/server/dist/bin.mjs")
+  timeout 30 "${server[@]}" --help 2>/dev/null | grep '^  prepare-restart ' >/dev/null || return 0
+  # Questions and background work get five minutes. The threads were told beforehand.
+  "${server[@]}" prepare-restart --wait 5m --ready-anyway --hold-for 10m || {
+    echo "As sessões não chegaram a um ponto seguro, então nada foi trocado." >&2
+    notify-send 'T3 Code' 'As sessões não chegaram a um ponto seguro, então não troquei a versão.' || :
+    return 1
+  }
+}
+
+# resume <what happened>: wakes the thread that asked for the swap, which then tells the others to go on. The id comes from
+# $home/resume-thread, written before the swap and used once.
+resume() {
+  local thread exe i
+  thread=$(cat "$home/resume-thread" 2>/dev/null) && [[ -n $thread ]] || return 0
+  for ((i = 0; i < 12; i++)); do
+    exe=$(sed -n "s/^exe='\(.*\)'$/\1/p" "$HOME/.local/share/com.t3tools.T3Code/open-url")
+    if timeout 60 env ELECTRON_RUN_AS_NODE=1 "$exe" "$(dirname "$exe")/resources/app.asar/apps/server/dist/bin.mjs" \
+      thread send "$thread" "[t3code-fork, automático] $1"; then
+      rm -f "$home/resume-thread"
+      return 0
+    fi
+    sleep 10
+  done
+  echo "Não consegui avisar a sessão que pediu a troca." >&2
+}
+
+swap() {
+  local saved file
+  while pgrep -f 'versions/.*/pengvin [t]itle' >/dev/null; do sleep 20; done
+  saved=$home/backups/$(date +%Y%m%d-%H%M%S)
+  mkdir -p "$saved"
+  chmod 700 "$home/backups"
+  cp --reflink=auto "$app" "$saved/T3-Code.AppImage"
+  hold_work
+  stop_app
+  for file in "${db[@]}"; do [[ ! -e $data/$file ]] || cp --reflink=auto "$data/$file" "$saved/"; done
+  put_app "$1"
+  # A second try before giving up on it: the first start may only have been slow.
+  if start_app || { stop_app && start_app; }; then
+    basename "$(dirname "$1")" | sed -E 's/-[0-9a-f]{12}$//' >"$home/installed-version"
+    echo "O T3 Code abriu com $1. Cópia do anterior em $saved."
+    notify-send 'T3 Code' 'Abriu com a versão nova.' || :
+    resume "A troca terminou e o T3 Code abriu com a versão nova ($(<"$home/installed-version")). Confira, e mande as sessões avisadas continuarem de onde pararam."
+    return
+  fi
+  echo "A versão nova não abriu. Voltando para a anterior." >&2
+  stop_app || :
+  put_app "$saved/T3-Code.AppImage"
+  for file in "${db[@]}"; do
+    rm -f "$data/$file"
+    [[ ! -e $saved/$file ]] || cp --reflink=auto "$saved/$file" "$data/"
+  done
+  start_app || { stop_app && start_app; } || :
+  notify-send 'T3 Code' 'A versão nova não abriu, então voltei para a anterior.' || :
+  resume "A versão nova não abriu duas vezes, então voltei para a anterior, com o banco de antes da troca. Mande as sessões avisadas continuarem de onde pararam e investigue: journalctl --user -u t3code-fork-swap"
+  return 1
+}
+
+restart_into() {
+  systemd-run --user --collect --quiet --unit=t3code-fork-swap "$HOME/.local/bin/t3code-fork" swap "$1"
+  echo "O T3 Code vai reiniciar agora com $1. Acompanhe com: journalctl --user -u t3code-fork-swap" >&2
+}
+
+mkdir -p "$home"
+[[ ${1:-} != offer ]] || { offer "$2" "${3:-}"; exit; }
+exec 9>"$home/lock"
+flock -w 600 9
+case ${1:-sync} in
+sync) sync ;;
+news)
+  code=0
+  sync || code=$?
+  news
+  exit "$code"
+  ;;
+build) build "${2:-nightly}" ;;
+install)
+  file=$(build "${2:-nightly}")
+  # The way back is ready before the way in.
+  official "${2:-nightly}" >/dev/null
+  restart_into "$file"
+  ;;
+official)
+  file=$(official "${2:-nightly}")
+  [[ ${3:-} == --download-only ]] || restart_into "$file"
+  ;;
+swap) swap "$2" ;;
+*)
+  echo "uso: t3code-fork [sync | news | build | install | official] [nightly|stable]" >&2
+  exit 2
+  ;;
+esac

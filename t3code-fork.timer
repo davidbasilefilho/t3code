@@ -1,0 +1,9 @@
+[Unit]
+Description=T3 Code: busca as versões novas dos canais oficiais
+
+[Timer]
+OnStartupSec=2min
+OnUnitInactiveSec=30min
+
+[Install]
+WantedBy=timers.target
