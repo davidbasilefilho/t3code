@@ -596,7 +596,6 @@ export interface FakeClaudeQueryController {
   readonly offers: () => ReadonlyArray<SDKUserMessage>;
   readonly promptUuid: (index: number) => string;
   readonly interrupts: () => number;
-  readonly replyCuts: () => number;
   readonly modelWrites: () => ReadonlyArray<string>;
   readonly flagSettingsWrites: () => ReadonlyArray<ClaudeFlagSettings>;
   readonly selectionWrites: () => ReadonlyArray<{ readonly model: string } | ClaudeFlagSettings>;
@@ -662,7 +661,6 @@ export const makeFakeClaudeQueryRunner = Effect.fn("ClaudeQueryFake.make")(funct
   const stoppedTaskIds: Array<string> = [];
   const forkCalls: Array<ClaudeAdapter.ClaudeAgentSdkSessionForkInput> = [];
   let interruptCount = 0;
-  let replyCutCount = 0;
   let closes = 0;
   let callbackCounter = 0;
 
@@ -827,7 +825,6 @@ export const makeFakeClaudeQueryRunner = Effect.fn("ClaudeQueryFake.make")(funct
       return uuid;
     },
     interrupts: () => interruptCount,
-    replyCuts: () => replyCutCount,
     modelWrites: () => modelWrites.slice(),
     flagSettingsWrites: () => flagSettingsWrites.slice(),
     selectionWrites: () => selectionWrites.slice(),
@@ -948,9 +945,6 @@ export const makeFakeClaudeQueryRunner = Effect.fn("ClaudeQueryFake.make")(funct
         ...(options.mcp?.unavailableMcpServers === undefined
           ? {}
           : { unavailableMcpServers: options.mcp.unavailableMcpServers }),
-        cutReply: Effect.sync(() => {
-          replyCutCount += 1;
-        }),
         interrupt: Effect.suspend(() => {
           interruptCount += 1;
           return options.onInterrupt?.(controller, processIndex) ?? Effect.void;
