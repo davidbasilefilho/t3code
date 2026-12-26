@@ -1,0 +1,12 @@
+# /home/basile/.config/systemd/user/t3code-fork-feed.service
+[Unit]
+Description=T3 Code: onde o app procura a minha versão nova
+
+[Service]
+# Only this PC can reach it. The port is the one t3code-fork builds into the app.
+ExecStart=/usr/bin/python3 -m http.server --bind 127.0.0.1 --directory %h/.local/share/t3code-fork/feed 37733
+Restart=on-failure
+Nice=10
+
+[Install]
+WantedBy=default.target
