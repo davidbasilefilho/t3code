@@ -39,6 +39,7 @@ import * as DesktopAppSettings from "../../settings/DesktopAppSettings.ts";
 import * as DesktopShellEnvironment from "../../shell/DesktopShellEnvironment.ts";
 import * as DesktopWslBackend from "../../wsl/DesktopWslBackend.ts";
 import * as DesktopWslEnvironment from "../../wsl/DesktopWslEnvironment.ts";
+import * as ClipboardFiles from "../../electron/clipboardFiles.ts";
 import * as ElectronApp from "../../electron/ElectronApp.ts";
 import * as ElectronAudio from "../../electron/ElectronAudio.ts";
 import * as ElectronClipboard from "../../electron/ElectronClipboard.ts";
@@ -542,6 +543,18 @@ export const takeWslImagePaste = DesktopIpc.makeIpcMethod({
   }),
 });
 
+export const takeClipboardFiles = DesktopIpc.makeIpcMethod({
+  channel: IpcChannels.TAKE_CLIPBOARD_FILES_CHANNEL,
+  payload: Schema.String,
+  result: Schema.Array(Schema.Boolean),
+  handler: Effect.fn("desktop.ipc.window.takeClipboardFiles")(function* (inputId) {
+    const window = yield* (yield* ElectronWindow.ElectronWindow).main;
+    if (Option.isNone(window) || window.value.isDestroyed()) return [];
+    const { webContents } = window.value;
+    return yield* Effect.promise(() => ClipboardFiles.takeClipboardFiles(webContents, inputId));
+  }),
+});
+
 export const writeClipboardPng = DesktopIpc.makeIpcMethod({
   channel: IpcChannels.WRITE_CLIPBOARD_PNG_CHANNEL,
   payload: Schema.Uint8Array,
@@ -595,7 +608,7 @@ export const probeRemoteEditors = DesktopIpc.makeIpcMethod({
 export const pasteAsText = DesktopIpc.makeIpcMethod({
   channel: IpcChannels.PASTE_AS_TEXT_CHANNEL,
   payload: Schema.UndefinedOr(Schema.String),
-  result: Schema.Boolean,
+  result: Schema.Void,
   handler: Effect.fn("desktop.ipc.window.pasteAsText")(function* (threadPopoutName, event) {
     const electronWindow = yield* ElectronWindow.ElectronWindow;
     const window = yield* electronWindow.main;
@@ -605,7 +618,7 @@ export const pasteAsText = DesktopIpc.makeIpcMethod({
       window.value.isDestroyed() ||
       window.value.webContents.id !== event.sender.id
     ) {
-      return false;
+      return;
     }
     // The app prepared one window for this paste: the main window, or the pop-out it names. The
     // keyboard can move while the request is on its way, and another window is not prepared.
@@ -621,9 +634,7 @@ export const pasteAsText = DesktopIpc.makeIpcMethod({
       Electron.BrowserWindow.fromWebContents(focused) === target.value
     ) {
       focused.paste();
-      return true;
     }
-    return false;
   }),
 });
 
