@@ -25,11 +25,12 @@ import { holdWindowsSleepInhibitorNative } from "./windowsKeepAwake.ts";
 // Bridges gaps between back-to-back runs, so a long-idle machine does not sleep mid-queue.
 const RELEASE_GRACE = Duration.seconds(60);
 
-// Events that can change whether any run, background task or checks-pending watch is holding work.
+// Events that can change whether a run, native subagent, background task or watch is holding work.
 const workEvents: ReadonlySet<OrchestrationV2DomainEvent["type"]> = new Set([
   "run.created",
   "run.updated",
   "provider-thread.updated",
+  "subagent.updated",
   "thread.pull-request-synced",
   "thread.pull-request-link-updated",
   // Carries a pull request unlink made through `thread.metadata.update`.
@@ -182,10 +183,23 @@ const pendingBackgroundWork = (sql: SqlClient.SqlClient) => sql`
           )
 `;
 
-// An active run, background work `backgroundWorkHoldsCompletion` holds a thread for, or a pull
-// request watch with checks running (or unanswered after a push). One waiting on a person must not
-// hold: it can stay open for days. Payload filters match their partial indexes; json_each throws on
-// a payload that is not JSON, which would stop run detection too.
+// Background work, or a running native subagent.
+const backgroundWork = (sql: SqlClient.SqlClient) => sql`
+      EXISTS (${pendingBackgroundWork(sql)})
+      -- Claude's background agents outlive their run without appearing in pendingBackgroundTasks.
+      OR EXISTS (
+        SELECT 1 FROM orchestration_v2_projection_subagents AS agent
+          INDEXED BY orchestration_v2_projection_subagents_running_native_idx
+        JOIN orchestration_v2_projection_threads AS owner ON owner.thread_id = agent.thread_id
+        WHERE agent.origin = 'provider_native' AND agent.status = 'running'
+          AND owner.deleted_at IS NULL AND owner.archived_at IS NULL
+      )
+`;
+
+// An active run, background work, or a pull request watch with checks running (or unanswered
+// after a push). One waiting on a person must not hold: it can stay open for days. Payload filters
+// match their partial indexes; json_each throws on a payload that is not JSON, which would stop run
+// detection too.
 export const hasActiveWork = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   const rows = yield* sql<{ readonly active: number }>`
@@ -197,7 +211,7 @@ export const hasActiveWork = Effect.gen(function* () {
         WHERE status IN ('queued', 'preparing', 'starting', 'running', 'waiting')
           AND status IN ('preparing', 'starting', 'running')
       )
-      OR EXISTS (${pendingBackgroundWork(sql)})
+      OR ${backgroundWork(sql)}
       OR EXISTS (
         SELECT 1 FROM orchestration_v2_projection_threads AS thread
           INDEXED BY orchestration_v2_projection_threads_pull_request_watch_idx
@@ -235,7 +249,7 @@ export const hasProviderWork = Effect.gen(function* () {
           AND NOT (status = 'queued' AND json_valid(payload_json)
             AND json_extract(payload_json, '$.queueHeld') IS 1)
       )
-      OR EXISTS (${pendingBackgroundWork(sql)})
+      OR ${backgroundWork(sql)}
     ) AS active
   `.pipe(NodeSqliteClient.readOnly);
   return rows[0]?.active === 1;
@@ -342,17 +356,41 @@ export const activeWork = Effect.fn("KeepAwake.activeWork")(function* <A, E>(
   return Stream.unwrap(
     events.latestApplicationSequence.pipe(
       retryWithBackoff("keep-awake could not read the event cursor"),
-      Effect.map((afterSequence) =>
-        Stream.concat(
+      Effect.map((afterSequence) => {
+        const runningAgents = new Set<string>();
+        return Stream.concat(
           Stream.succeed(undefined),
           // Filter before the live buffer so streaming message updates are never queued or sized.
-          events.streamProjectedApplicationEvents({
-            afterSequence,
-            filter: (stored) => "event" in stored && changedBy(stored.event),
-            project: ({ sequence }) => ({ sequence }),
-          }),
-        ),
-      ),
+          events
+            .streamProjectedApplicationEvents({
+              afterSequence,
+              filter: (stored) => "event" in stored && changedBy(stored.event),
+              project: (stored) => ({
+                sequence: stored.sequence,
+                agent:
+                  "event" in stored && stored.event.type === "subagent.updated"
+                    ? {
+                        id: stored.event.payload.id,
+                        running: stored.event.payload.status === "running",
+                      }
+                    : undefined,
+              }),
+            })
+            .pipe(
+              // An agent also updates on every progress note; only starting or ending changes work.
+              Stream.filter(({ agent }) => {
+                if (agent === undefined) return true;
+                if (!agent.running) {
+                  runningAgents.delete(agent.id);
+                  return true;
+                }
+                const started = !runningAgents.has(agent.id);
+                runningAgents.add(agent.id);
+                return started;
+              }),
+            ),
+        );
+      }),
     ),
   ).pipe(
     Stream.mapEffect(() => hasWork),
