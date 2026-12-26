@@ -4895,6 +4895,41 @@ describe("ClaudeAdapter skills, steering & model/selection updates", () => {
     }).pipe(Effect.provide(layerAdapterTest)),
   );
 
+  it.effect("a person's message never interrupts a long thought or its background subagent", () =>
+    Effect.gen(function* () {
+      const h = yield* makeClaudeHarness();
+      const turn = yield* h.startTurn("Find the leak.");
+      yield* h.claude.emitAll([
+        F.assistantToolUse({
+          id: "toolu_agent",
+          name: "Agent",
+          input: { description: "Search", prompt: "Search.", run_in_background: true },
+        }),
+        F.taskStarted({
+          taskId: "task-agent",
+          toolUseId: "toolu_agent",
+          description: "Search",
+          isBackgrounded: true,
+          taskType: "local_agent",
+        }),
+        F.toolResult({ toolUseId: "toolu_agent", content: "Started in the background." }),
+        F.streamDelta({ type: "message_start", message: { id: "msg-long-thought" } }),
+      ]);
+      yield* h.claude.emitAndWait(
+        F.streamDelta({
+          type: "content_block_start",
+          index: 0,
+          content_block: { type: "thinking", thinking: "" },
+        }),
+      );
+      yield* h.steerTurn(turn, "Look at the cache first.", { creationSource: "web" });
+      yield* TestClock.adjust("5 minutes");
+      assert.equal(h.claude.offers().length, 2);
+      assert.equal(h.claude.interrupts(), 0);
+      assert.deepEqual(h.claude.stoppedTaskIds(), []);
+    }).pipe(Effect.provide(layerAdapterTest)),
+  );
+
   // regression: #60307 Claude Code starts the next call of a batch as soon as one moves to the background
   it.effect("delivers a person's message mid-batch without starting its later calls", () =>
     Effect.gen(function* () {
