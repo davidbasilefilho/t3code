@@ -53,6 +53,10 @@ jobs:
         if: ${{ !cancelled() }}
         run: vp run i18n:check
 
+      - name: Browser for the interface tests
+        if: ${{ !cancelled() }}
+        run: node apps/web/node_modules/playwright/cli.js install --with-deps --only-shell chromium
+
       - name: Tests of the files the patches change
         if: ${{ !cancelled() }}
         run: xargs -a "$RUNNER_TEMP/tests" vp test run
