@@ -1,0 +1,29 @@
+#!/bin/bash
+# Refuses a push to a branch whose pull request the original's automated pipeline handles. A push from here makes that
+# pipeline stop and leave the pull request unmerged (#65928, 26 Dec 2026). It says so with a takeover label.
+#
+# To push anyway, once I said yes to that pull request: T3CODE_PUSH_DURING_TAKEOVER=<number> git push ...
+set -euo pipefail
+
+original=pingdotgg/t3code
+owner=davidbasilefilho
+
+while read -r _ _ ref _; do
+  branch=${ref#refs/heads/}
+  # Written by the sync alone, and never the branch of a pull request.
+  case $branch in main | stable | nightly | patched/* | holyagent/* | refs/*) continue ;; esac
+
+  if ! found=$(gh pr list -R "$original" --state open --head "$branch" --json number,labels,headRepositoryOwner --jq \
+    ".[] | select(.headRepositoryOwner.login == \"$owner\") | (.labels | map(.name | select(startswith(\"takeover\"))) | join(\", \")) as \$labels
+      | select(\$labels != \"\") | \"\(.number) \(\$labels)\"" 2>&1); then
+    echo "Push refused: could not check whether $branch has a pull request in the pipeline of $original. $found" >&2
+    exit 1
+  fi
+  [[ -n $found ]] || continue
+
+  number=${found%% *}
+  [[ ${T3CODE_PUSH_DURING_TAKEOVER:-} == "$number" ]] && continue
+  echo "Push refused: #$number of $original carries \"${found#* }\", so its maintainer's pipeline handles it." >&2
+  echo "A push takes the pull request out of that pipeline. Ask David first; the top of $0 says how to push after his yes." >&2
+  exit 1
+done
