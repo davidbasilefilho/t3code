@@ -290,6 +290,10 @@ news() {
   left=$(paste -sd ' ' "$home/nightly-left-out")
   left=${left// /, }
   publish "$file" "A nightly $version do original, com as minhas mudanças.${left:+ Ficaram de fora, por conflito: $left.}"
+  # The app would lose what these patches do, so a new one on the list needs a look.
+  [[ -z $left || $left == "$(cat "$home/left-told" 2>/dev/null)" ]] ||
+    tell "A nightly $version mudou o mesmo código que alguns dos meus patches, então eles ficaram de fora dela: $left."
+  echo "$left" >"$home/left-told"
   keep_newest "$home/builds" '*' 3
   keep_newest "$home/official" '*' 2
 }

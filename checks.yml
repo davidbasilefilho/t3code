@@ -35,7 +35,13 @@ jobs:
           upstream=$(git log -1 --format=%B | sed -n 's/^Upstream: //p')
           git fetch -q --depth=1 origin "$upstream"
           git diff --name-only --diff-filter=d "$upstream" HEAD -- '*.ts' '*.tsx' ':!.github' > "$RUNNER_TEMP/changed"
-          grep -E '\.test\.tsx?$' "$RUNNER_TEMP/changed" > "$RUNNER_TEMP/tests"
+          # The changed tests, and the ones beside each changed file: a new nightly can break a patch that touches no test.
+          while read -r file; do
+            stem=${file%.ts*}
+            stem=${stem%.test}
+            stem=${stem%.browser}
+            git ls-files -- "$stem.test.ts" "$stem.test.tsx" "$stem.browser.test.tsx"
+          done < "$RUNNER_TEMP/changed" | sort -u > "$RUNNER_TEMP/tests"
           wc -l "$RUNNER_TEMP/changed" "$RUNNER_TEMP/tests"
 
       - uses: ./.github/actions/setup-ci-deps
@@ -47,6 +53,6 @@ jobs:
         if: ${{ !cancelled() }}
         run: vp run i18n:check
 
-      - name: Tests of what the patches change
+      - name: Tests of the files the patches change
         if: ${{ !cancelled() }}
         run: xargs -a "$RUNNER_TEMP/tests" vp test run
