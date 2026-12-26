@@ -14,6 +14,7 @@
 #   t3code-fork build [nightly|stable]   build the app from that channel, without touching the installed one
 #   t3code-fork install [nightly|stable]   build it, then restart T3 Code into it
 #   t3code-fork news      what the timer runs: sync, build a new nightly while the PC is free, and offer it in the app
+#   t3code-fork idle      what the second timer runs: install the nightly on offer once no thread works
 #   t3code-fork official [nightly|stable]  the way back: restart T3 Code into the original's build of the same version
 #
 # A restart lets each Claude session finish its command, and T3 Code continues them after. It waits for the game to close, saves the app and the database first,
@@ -152,6 +153,24 @@ sync() {
   return "$code"
 }
 
+# tell <text>: a notification that waits for me. A normal one leaves the screen after 16 seconds.
+tell() {
+  notify-send -h boolean:omarchy-sticky:true 'T3 Code' "$1" || :
+}
+
+# The queue the sessions on this PC share for heavy work (holyagent-cli lease).
+queue() {
+  local plugin
+  plugin=$(jq -r '.plugins["holyagent@holyagent"][0].installPath' "$HOME/.claude/plugins/installed_plugins.json")
+  bun --no-env-file --config="$plugin/scripts/empty-bunfig.toml" "$plugin/scripts/holyagent-cli.js" lease "$@"
+}
+
+# Whether a game or the heavy work of another session needs the PC now.
+pc_busy() {
+  ! pgrep -f 'versions/.*/pengvin [t]itle' >/dev/null || return 0
+  [[ $(queue status) == *'running['* ]]
+}
+
 build() {
   local channel=${1:-nightly} tree=$home/build version commit out
   # shellcheck source=/dev/null
@@ -237,15 +256,8 @@ note_installed() {
     sed -n 's/^version: //p' "$offered" >"$home/installed-version"
 }
 
-# Whether the app that is open shows updates itself. The ones from before 26 Dec 2026 do not.
-app_shows_updates() {
-  local exe
-  exe=$(sed -n "s/^exe='\(.*\)'$/\1/p" "$HOME/.local/share/com.t3tools.T3Code/open-url" 2>/dev/null) &&
-    [[ -n $exe && -f $(dirname "$exe")/resources/app-update.yml ]]
-}
-
 # news: once it passed its checks, builds the nightly the last sync brought, at most every three hours, and offers it in the
-# app. An app that cannot show it gets a notification, which waits for the click in a unit of its own, so the timer goes on.
+# app, which shows it until it is installed.
 news() {
   local file version now left checks
   note_installed
@@ -259,7 +271,7 @@ news() {
   success\ *) ;;
   failure\ *)
     [[ $(cat "$home/failed-checks" 2>/dev/null) == "$checks" ]] ||
-      notify-send -u normal 'T3 Code' "Saiu uma nightly nova, mas a minha versão dela falhou nos testes, então não montei: ${checks#* }" || :
+      tell "Saiu uma nightly nova, mas a minha versão dela falhou nos testes, então não montei: ${checks#* }"
     echo "$checks" >"$home/failed-checks"
     return 0
     ;;
@@ -267,9 +279,10 @@ news() {
   esac
   now=$(date +%s)
   ((now - $(stat -c %Y "$home/last-news" 2>/dev/null || echo 0) >= 3 * 3600)) || return 0
+  ! pc_busy || return 0
   touch "$home/last-news"
-  file=$(build nightly) || {
-    notify-send -u normal 'T3 Code' 'Saiu uma nightly nova, mas não consegui montar a minha versão dela.' || :
+  T3CODE_FORK_LOCKED=1 queue run -- "$HOME/.local/bin/t3code-fork" build nightly && [[ -f $file ]] || {
+    tell 'Saiu uma nightly nova, mas não consegui montar a minha versão dela.'
     return 1
   }
   official nightly >/dev/null
@@ -279,18 +292,6 @@ news() {
   publish "$file" "A nightly $version do original, com as minhas mudanças.${left:+ Ficaram de fora, por conflito: $left.}"
   keep_newest "$home/builds" '*' 3
   keep_newest "$home/official" '*' 2
-  ! app_shows_updates || return 0
-  systemctl --user stop t3code-fork-offer.service 2>/dev/null || :
-  systemd-run --user --collect --quiet --unit=t3code-fork-offer "$HOME/.local/bin/t3code-fork" offer "$version" "$left"
-}
-
-# offer <version> <patches left out>: runs on its own and holds no lock while it waits for the click.
-offer() {
-  local text="A nightly $1 está pronta, com as minhas mudanças."
-  [[ -z $2 ]] || text+=" Ficaram de fora, por conflito: $2."
-  text+=" Também dá para instalar depois com: t3code-fork install"
-  [[ $(notify-send -u normal -t 0 -A install='Instalar agora' 'T3 Code' "$text") != install ]] ||
-    exec "$HOME/.local/bin/t3code-fork" install nightly
 }
 
 app=$HOME/.local/share/t3code/T3-Code.AppImage
@@ -390,22 +391,26 @@ resume() {
 }
 
 swap() {
-  local saved file
+  local saved file version
   while pgrep -f 'versions/.*/pengvin [t]itle' >/dev/null; do sleep 20; done
   saved=$home/backups/$(date +%Y%m%d-%H%M%S)
   mkdir -p "$saved"
   chmod 700 "$home/backups"
   cp --reflink=auto "$app" "$saved/T3-Code.AppImage"
+  # Until it opens, the idle check does not try this one again.
+  version=$(basename "$(dirname "$1")" | sed -E 's/-[0-9a-f]{12}$//')
+  echo "$version" >"$home/failed-install"
   hold_work
   stop_app
   for file in "${db[@]}"; do [[ ! -e $data/$file ]] || cp --reflink=auto "$data/$file" "$saved/"; done
   put_app "$1"
   # A second try before giving up on it: the first start may only have been slow.
   if start_app || { stop_app && start_app; }; then
-    basename "$(dirname "$1")" | sed -E 's/-[0-9a-f]{12}$//' >"$home/installed-version"
+    echo "$version" >"$home/installed-version"
+    rm -f "$home/failed-install"
     echo "O T3 Code abriu com $1. Cópia do anterior em $saved."
     notify-send 'T3 Code' 'Abriu com a versão nova.' || :
-    resume "A troca terminou e o T3 Code abriu com a versão nova ($(<"$home/installed-version")). Confira, e mande as sessões avisadas continuarem de onde pararam."
+    resume "A troca terminou e o T3 Code abriu com a versão nova ($version). Confira, e mande as sessões avisadas continuarem de onde pararam."
     return
   fi
   echo "A versão nova não abriu. Voltando para a anterior." >&2
@@ -416,9 +421,50 @@ swap() {
     [[ ! -e $saved/$file ]] || cp --reflink=auto "$saved/$file" "$data/"
   done
   start_app || { stop_app && start_app; } || :
-  notify-send 'T3 Code' 'A versão nova não abriu, então voltei para a anterior.' || :
+  tell 'A versão nova não abriu, então voltei para a anterior.'
   resume "A versão nova não abriu duas vezes, então voltei para a anterior, com o banco de antes da troca. Mande as sessões avisadas continuarem de onde pararam e investigue: journalctl --user -u t3code-fork-swap"
   return 1
+}
+
+# Whether a restart now would cut a thread off, or one finished in the last two minutes. The same rule as the app's own
+# "update when idle" (restartBlockedThreads in KeepAwake.ts). A database it cannot read counts as work.
+threads_working() {
+  local working
+  working=$(sqlite3 "file:$data/statev2.sqlite?mode=ro" ".timeout 5000" "
+    WITH open_thread AS (SELECT thread_id, archived_at FROM orchestration_v2_projection_threads WHERE deleted_at IS NULL)
+    SELECT
+      EXISTS (
+        SELECT 1 FROM orchestration_v2_projection_runs AS run JOIN open_thread USING (thread_id)
+        WHERE run.status IN ('preparing', 'starting', 'running', 'waiting')
+          OR (run.status = 'queued' AND archived_at IS NULL AND json_extract(run.payload_json, '\$.queueHeld') IS NOT 1)
+          OR run.completed_at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-2 minutes')
+      )
+      OR EXISTS (
+        SELECT 1 FROM orchestration_v2_projection_provider_threads AS provider_thread JOIN open_thread USING (thread_id),
+          json_each(provider_thread.payload_json, '\$.pendingBackgroundTasks') AS task
+        WHERE json_extract(task.value, '\$.awaited') = 1
+          OR json_extract(task.value, '\$.kind') IN ('subagent', 'background_task')
+      )
+      OR EXISTS (
+        SELECT 1 FROM orchestration_v2_projection_subagents AS subagent JOIN open_thread USING (thread_id)
+        WHERE subagent.origin = 'provider_native' AND subagent.status IN ('pending', 'running', 'waiting')
+      )") || return 0
+  [[ $working != 0 ]]
+}
+
+# idle: restarts into the nightly the app offers while no thread works and nothing heavy runs, so an update needs no click.
+# Not after I went back to the official build, and not into one that already failed to open.
+idle() {
+  local offered=$home/feed/nightly-linux.yml version file
+  [[ -f $offered && ! -e $home/stay-official ]] || return 0
+  note_installed
+  version=$(sed -n 's/^version: //p' "$offered")
+  [[ $version != "$(cat "$home/installed-version" 2>/dev/null)" && $version != "$(cat "$home/failed-install" 2>/dev/null)" ]] || return 0
+  app_pid >/dev/null || return 0
+  ! threads_working && ! pc_busy || return 0
+  for file in "$home/builds/$version"-*/T3-Code.AppImage; do
+    [[ ! $file -ef $home/feed/$(sed -n 's/^path: //p' "$offered") ]] || restart_into "$file"
+  done
 }
 
 restart_into() {
@@ -427,31 +473,39 @@ restart_into() {
 }
 
 mkdir -p "$home"
-[[ ${1:-} != offer ]] || { offer "$2" "${3:-}"; exit; }
-exec 9>"$home/lock"
-flock -w 600 9
+if [[ -z ${T3CODE_FORK_LOCKED:-} ]]; then
+  exec 9>"$home/lock"
+  # The idle check comes back in a minute.
+  if [[ ${1:-} == idle ]]; then flock -n 9 || exit 0; else flock -w 600 9; fi
+fi
 case ${1:-sync} in
 sync) sync ;;
 news)
+  # The next round of the timer asks again.
+  ! pc_busy || exit 0
   code=0
   sync || code=$?
   news
   exit "$code"
   ;;
+idle) idle ;;
 build) build "${2:-nightly}" ;;
 install)
   file=$(build "${2:-nightly}")
   # The way back is ready before the way in.
   official "${2:-nightly}" >/dev/null
+  rm -f "$home/stay-official"
   restart_into "$file"
   ;;
 official)
   file=$(official "${2:-nightly}")
-  [[ ${3:-} == --download-only ]] || restart_into "$file"
+  [[ ${3:-} != --download-only ]] || exit 0
+  touch "$home/stay-official"
+  restart_into "$file"
   ;;
 swap) swap "$2" ;;
 *)
-  echo "uso: t3code-fork [sync | news | build | install | official] [nightly|stable]" >&2
+  echo "uso: t3code-fork [sync | news | idle | build | install | official] [nightly|stable]" >&2
   exit 2
   ;;
 esac

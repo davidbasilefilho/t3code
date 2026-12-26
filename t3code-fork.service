@@ -3,8 +3,6 @@ Description=T3 Code: canais oficiais com as minhas mudanças
 
 [Service]
 Type=oneshot
-# Waits while the game runs, so it never takes disk or CPU from it.
-ExecCondition=/bin/sh -c '! pgrep -f "versions/.*/pengvin [t]itle"'
 ExecStart=%h/.local/bin/t3code-fork news
 Nice=19
 IOSchedulingClass=idle

@@ -1,0 +1,8 @@
+[Unit]
+Description=T3 Code: instala a versão nova quando nenhuma sessão está trabalhando
+
+[Service]
+Type=oneshot
+ExecStart=%h/.local/bin/t3code-fork idle
+Nice=19
+IOSchedulingClass=idle

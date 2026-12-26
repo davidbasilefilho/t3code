@@ -1,0 +1,9 @@
+[Unit]
+Description=T3 Code: procura um momento sem sessões trabalhando
+
+[Timer]
+OnStartupSec=5min
+OnUnitInactiveSec=1min
+
+[Install]
+WantedBy=timers.target
