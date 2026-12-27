@@ -22,6 +22,7 @@ import * as SubscriptionRef from "effect/SubscriptionRef";
 import * as KeepAwake from "../background/KeepAwake.ts";
 import * as ServerConfig from "../config.ts";
 import * as DesktopAppUpdate from "../desktopUpdate/DesktopAppUpdate.ts";
+import * as AgentHolder from "../process/agentHolder.ts";
 import { RestartGate } from "../restartGate.ts";
 import * as ServerSelfUpdate from "./selfUpdate.ts";
 import * as ServiceLauncherClient from "./serviceLauncherClient.ts";
@@ -78,6 +79,7 @@ export const make = Effect.fn("cloud.scheduled_server_update.make")(function* ()
   const blockerChanges = yield* KeepAwake.restartBlockerChanges;
   const readBlockers = KeepAwake.restartBlockers.pipe(
     Effect.provideService(SqlClient.SqlClient, sql),
+    Effect.provideService(AgentHolder.AgentHolders, yield* AgentHolder.AgentHolders),
     Effect.mapError(
       (cause) => new ServerSelfUpdateError({ reason: "Could not check for running work.", cause }),
     ),
