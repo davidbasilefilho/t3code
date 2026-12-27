@@ -25,7 +25,11 @@ import { useDesktopUpdateState } from "../../state/desktopUpdate";
 import { localWaitingServerAtom } from "../../state/localWaitingServer";
 import { usePrimaryManagedPolicy } from "../../state/managedPolicy";
 import { primaryEnvironmentIdAtom } from "../../state/primaryEnvironment";
-import { primaryScheduledUpdateAtom, serverEnvironment } from "../../state/server";
+import {
+  primaryScheduledUpdateAtom,
+  primaryServerUpdateStateAtom,
+  serverEnvironment,
+} from "../../state/server";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import {
   canCheckForUpdate,
@@ -73,7 +77,7 @@ import {
 } from "./updateEverything.logic";
 import {
   clearSavedUpdateEverythingResult,
-  saveUpdateEverythingResult,
+  saveLocalUpdateResult,
   useUpdateEverythingRun,
 } from "./updateEverythingRun";
 import { type ReportLocalUpdateError, useUpdateEverything } from "./useUpdateEverything";
@@ -209,6 +213,11 @@ export async function installLocalUpdate(
   const environmentId =
     appAtomRegistry.get(localWaitingServerAtom(expectedVersion)) ??
     (promisedToWait ? appAtomRegistry.get(primaryEnvironmentIdAtom) : null);
+  if (environmentId === null && promisedToWait) {
+    const m = await getMessages();
+    reportError(m(msg("Could not install update")), m(msg("Install failed.")));
+    return "failed";
+  }
   if (environmentId !== null) {
     const result = await runAtomCommand(
       appAtomRegistry,
@@ -365,7 +374,9 @@ function SidebarUpdateControl() {
   const waitsToRestart = isWaitingToRestart({
     scheduledUpdate: useAtomValue(primaryScheduledUpdateAtom),
   });
-  const action = state && !waitsToRestart ? resolveDesktopUpdateButtonAction(state) : "none";
+  const restarts = useAtomValue(primaryServerUpdateStateAtom).status === "running";
+  const action =
+    state && !waitsToRestart && !restarts ? resolveDesktopUpdateButtonAction(state) : "none";
   const isDownloading = state?.status === "downloading";
   const localUpdateVersion =
     state && action !== "none" ? getDesktopUpdateDownloadedVersion(state) : null;
@@ -622,13 +633,7 @@ function SidebarUpdateControl() {
             window.desktopBridge
               ? {
                   onRestart: async () => {
-                    saveUpdateEverythingResult({
-                      localVersion: localUpdateVersion,
-                      updatedServers: 0,
-                      updatedProviders: 0,
-                      failures: [],
-                      restarting: [],
-                    });
+                    saveLocalUpdateResult(localUpdateVersion);
                     const outcome = await installLocalUpdate(
                       window.desktopBridge!,
                       localUpdateVersion,
