@@ -208,6 +208,7 @@ import {
   dedupeShellEnrichment,
   loadOlderSettledThreadsPage,
   loadShellSnapshotParts,
+  groupShellEvents,
   guardShellChains,
   shellStreamItemFromEnrichmentRefresh,
   shellStreamItemFromThreadShell,
@@ -218,6 +219,7 @@ import {
   shellStreamItemsFromResumeSnapshot,
   shouldPublishShellApplicationEvent,
   skipUnchangedThreadShells,
+  toLiveShellEvent,
   toShellApplicationEvent,
   type ShellApplicationEvent,
 } from "./orchestration-v2/ShellStream.ts";
@@ -1809,7 +1811,7 @@ const liveShellEvents = new WeakMap<ApplicationStoredEvent, ShellApplicationEven
 const projectLiveShellEvent = (stored: ApplicationStoredEvent) => {
   const existing = liveShellEvents.get(stored);
   if (existing) return existing;
-  const compact = toShellApplicationEvent(stored);
+  const compact = toLiveShellEvent(stored);
   liveShellEvents.set(stored, compact);
   return compact;
 };
@@ -1968,8 +1970,8 @@ export const subscribeOrchestrationV2Shell = Effect.fn("ws.orchestrationV2.subsc
 
     const toShellStream = <E, R>(stream: Stream.Stream<ShellApplicationEvent, E, R>) =>
       stream.pipe(
-        Stream.groupedWithin(SHELL_EVENT_BATCH_SIZE, Duration.millis(50)),
-        Stream.mapEffect((events) => projectShellItems(Array.from(events))),
+        groupShellEvents,
+        Stream.mapEffect(projectShellItems),
         Stream.flatMap(Stream.fromIterable),
       );
 
