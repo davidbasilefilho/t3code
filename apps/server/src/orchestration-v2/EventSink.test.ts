@@ -27,6 +27,7 @@ import type {
   OrchestrationV2ProviderThread,
   OrchestrationV2RuntimeRequest,
   OrchestrationV2TurnItem,
+  type OrchestrationV2StoredEvent,
 } from "@t3tools/contracts/orchestrationV2";
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
@@ -594,13 +595,14 @@ describe("EventSinkV2 batching and isolation", () => {
           if (wal.getUint32(offset + 4) !== 0) commits++;
         }
         assert.equal(commits, 2);
-        // The log leaves a tool's output out; the records above keep it.
-        const streamed = expected.map((entry) => ({
+        // The log leaves a tool's output out; the records above and live events keep it.
+        const withoutOutput = (entry: OrchestrationV2StoredEvent) => ({
           ...entry,
           event: projectDomainEventForWire(entry.event),
-        }));
-        assert.deepEqual(yield* Fiber.join(live), streamed);
-        assert.deepEqual(yield* read, streamed);
+        });
+        const logged = expected.map(withoutOutput);
+        assert.deepEqual((yield* Fiber.join(live)).map(withoutOutput), logged);
+        assert.deepEqual(yield* read, logged);
       }).pipe(Effect.provide(fileLayer));
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
