@@ -15,6 +15,7 @@ import * as Atom from "effect/reactivity/Atom";
 import { isGuestPage } from "../guestPage";
 import { isLocalEnvironmentDisabled } from "../localEnvironment";
 
+import { layerUnattendedPace } from "../lib/attention";
 import * as Runtime from "../lib/runtime";
 import * as BackgroundActivityReporter from "../lib/backgroundActivityReporter";
 import * as ConnectionPlatform from "./platform";
@@ -45,6 +46,7 @@ const layerSnapshotLoader = Layer.mergeAll(
   ThreadHistoryController.layer,
   PullRequestDiffLoader.layer,
   Layer.succeed(ClientCapabilities.TimelineHistoryGaps, true),
+  layerUnattendedPace,
 );
 
 const layerClientState = ClientState.layer();
