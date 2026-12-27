@@ -34,6 +34,7 @@ import * as EnvironmentRegistry from "../connection/registry.ts";
 import * as EnvironmentSupervisor from "../connection/supervisor.ts";
 import * as ConnectionWakeups from "../connection/wakeups.ts";
 import { safeErrorLogAttributes } from "../errors/safeLog.ts";
+import * as ClientCapabilities from "../platform/capabilities.ts";
 import * as Persistence from "../platform/persistence.ts";
 import { runCachePersistence } from "./cachePersistence.ts";
 import * as EnvironmentThreads from "./environmentThreads.ts";
@@ -375,6 +376,7 @@ export const makeEnvironmentShellState = Effect.fn("EnvironmentShellState.make")
   yield* Effect.addFinalizer(() => flushLiveShellSnapshot);
 
   yield* runCachePersistence(persistence, persist).pipe(Effect.forkScoped);
+  const pace = yield* ClientCapabilities.UnattendedPace;
 
   // Server items and deferred link fills both read the snapshot and write it back; one at a
   // time, so neither can overwrite what the other wrote in between.
@@ -1327,6 +1329,7 @@ export const makeEnvironmentShellState = Effect.fn("EnvironmentShellState.make")
               defectRetries = 0;
             }),
           ),
+          Effect.andThen(pace.betweenUpdates),
         ),
       ),
     ),
