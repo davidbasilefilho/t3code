@@ -279,7 +279,7 @@ describe("ProviderEventIngestor progress writes", () => {
         `;
         assert.equal(
           itemRow?.payload_json,
-          JSON.stringify((yield* encode(stored[1]!.event)).payload),
+          JSON.stringify((yield* encode(stored[2]!.event)).payload),
         );
       }).pipe(Effect.provide(layer)),
   );

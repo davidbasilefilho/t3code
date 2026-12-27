@@ -65,6 +65,7 @@ import * as ProjectStore from "./ProjectStore.ts";
 import * as ProviderRuntimeRecovery from "./ProviderRuntimeRecoveryService.ts";
 import * as ThreadViewers from "./ThreadViewers.ts";
 import * as TurnItemPositionStore from "./TurnItemPositionStore.ts";
+import { projectDomainEventForWire } from "./WireProjection.ts";
 import {
   makeDynamicToolItem,
   makeMessage,
@@ -593,8 +594,13 @@ describe("EventSinkV2 batching and isolation", () => {
           if (wal.getUint32(offset + 4) !== 0) commits++;
         }
         assert.equal(commits, 2);
-        assert.deepEqual(yield* Fiber.join(live), expected);
-        assert.deepEqual(yield* read, expected);
+        // The log leaves a tool's output out; the records above keep it.
+        const streamed = expected.map((entry) => ({
+          ...entry,
+          event: projectDomainEventForWire(entry.event),
+        }));
+        assert.deepEqual(yield* Fiber.join(live), streamed);
+        assert.deepEqual(yield* read, streamed);
       }).pipe(Effect.provide(fileLayer));
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
