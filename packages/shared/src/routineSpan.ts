@@ -1,4 +1,5 @@
-export const SLOW_ROUTINE_SPAN_NANOS = 10_000_000n;
+/** A successful span faster than this is sampled in the local trace file. Any span under 1 ms is. */
+export const sampledBelowNanos = (routine: boolean) => (routine ? 10_000_000n : 1_000_000n);
 
 /** Keep one in 256 even for fast, successful routine work. */
 export const keepRoutineSample = (spanId: string) => spanId.endsWith("00");
