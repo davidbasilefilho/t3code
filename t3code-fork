@@ -24,6 +24,7 @@ set -euo pipefail
 
 home=$HOME/.local/share/t3code-fork
 repo=$HOME/dev/t3code
+tool=$(dirname "$(readlink -f "$0")")
 export GIT_TERMINAL_PROMPT=0
 g() { git -C "$repo" "$@"; }
 
@@ -167,10 +168,30 @@ online() {
   return 1
 }
 
+# follow_fork: takes what another PC of mine published. A branch with commits of its own here stays, and so does one that is
+# open in a work tree.
+follow_fork() {
+  local branch
+  while read -r branch; do
+    if ! g show-ref -q --verify "refs/heads/$branch"; then
+      g branch -q "$branch" "origin/$branch"
+    elif [[ $(g rev-parse "$branch") != "$(g rev-parse "origin/$branch")" ]] && g merge-base --is-ancestor "$branch" "origin/$branch"; then
+      g fetch -q . "refs/remotes/origin/$branch:refs/heads/$branch" 2>/dev/null ||
+        echo "$branch: aberta em uma pasta de trabalho, então continua na versão deste PC." >&2
+    fi
+  done < <(g for-each-ref --format='%(refname:lstrip=3)' refs/remotes/origin/mine/)
+  # Nothing of its own is in the composed branch, so when two PCs made it at once the published one counts.
+  g fetch -q . +refs/remotes/origin/patched/nightly:refs/heads/patched/nightly 2>/dev/null || :
+  # Git puts new files in place of the old ones, so this run goes on with the script it began.
+  [[ $(git -C "$tool" branch --show-current) != fork/sync ]] || ! g merge-base --is-ancestor fork/sync origin/fork/sync ||
+    git -C "$tool" merge -q --ff-only origin/fork/sync || :
+}
+
 sync() {
   local branch push=() code=0
   g fetch -q --no-tags upstream '+refs/heads/main:refs/remotes/upstream/main'
   g fetch -q --no-tags origin '+refs/heads/*:refs/remotes/origin/*'
+  follow_fork
   fetch_release stable 'select(.isPrerelease | not)' '^v[0-9.]+$' || return
   fetch_release nightly 'select(.tagName | contains("-nightly."))' '^v[0-9.]+-nightly\.[0-9.]+$' || return
   # The checkout may have main open, so it moves the work tree along when it is clean.

@@ -19,7 +19,7 @@ git -C ~/dev/t3code worktree add ../t3code-fork-sync fork/sync
 ~/dev/t3code-fork-sync/install.sh
 ```
 
-Then install the official nightly of T3 Code as `~/.local/share/t3code/T3-Code.AppImage`, open it once and run `t3code-fork install`. `measure/` holds the tools I measure with. Threads and accounts are data, not part of the fork.
+Then install the official nightly of T3 Code as `~/.local/share/t3code/T3-Code.AppImage`, open it once and run `t3code-fork install`. `measure/` holds the tools I measure with. The same steps put it on a second PC: each one takes the patches the other published. The app alone, copied to another PC, gets no updates, because it asks this tool for them. Threads and accounts are data, not part of the fork.
 
 ## Parts
 
