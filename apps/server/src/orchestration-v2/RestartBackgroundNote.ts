@@ -766,13 +766,17 @@ export function restartContinuationBlockReason(
   source: Pick<OrchestrationV2Run, "id" | "activeAttemptId" | "completedAt">,
   now: DateTime.Utc,
   settled: boolean,
+  /** The agent never stopped, so nothing starts again and its question is still open. */
+  held = false,
 ) {
   const { thread } = projection;
-  if (thread.archivedAt !== null) return "archived";
   if (thread.deletedAt !== null) return "deleted";
-  if (thread.settledOverride === "settled") return "settled";
-  if (thread.snoozedUntil != null && DateTime.isGreaterThan(thread.snoozedUntil, now))
-    return "snoozed";
+  if (!held) {
+    if (thread.archivedAt !== null) return "archived";
+    if (thread.settledOverride === "settled") return "settled";
+    if (thread.snoozedUntil != null && DateTime.isGreaterThan(thread.snoozedUntil, now))
+      return "snoozed";
+  }
   const turn = latestProviderTurnForAttempt(projection.providerTurns, source.activeAttemptId);
   if (
     !settled &&
@@ -792,7 +796,7 @@ export function restartContinuationBlockReason(
           turn !== undefined &&
           turn.id === request.providerTurnId)),
   );
-  if (waitingRequest) return "runtime-request";
+  if (waitingRequest && !held) return "runtime-request";
   const waitingSecret = projection.turnItems.some(
     (item) =>
       item.type === "secret_request" &&
