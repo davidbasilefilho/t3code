@@ -78,6 +78,17 @@ export class TimelineHistoryGaps extends Context.Reference<boolean>(
   { defaultValue: () => false },
 ) {}
 
+/**
+ * Extra waits while nobody uses the client, so agents at work beside other programs cost little.
+ * Each ends early once someone returns, and is empty while the client is in use.
+ */
+export class UnattendedPace extends Context.Reference<{
+  readonly betweenUpdates: Effect.Effect<void>;
+  readonly betweenSaves: Effect.Effect<void>;
+}>("@t3tools/client-runtime/platform/capabilities/UnattendedPace", {
+  defaultValue: () => ({ betweenUpdates: Effect.void, betweenSaves: Effect.void }),
+}) {}
+
 export class ClientPresentation extends Context.Service<
   ClientPresentation,
   {
