@@ -27,7 +27,7 @@ import type {
   OrchestrationV2ProviderThread,
   OrchestrationV2RuntimeRequest,
   OrchestrationV2TurnItem,
-  type OrchestrationV2StoredEvent,
+  OrchestrationV2StoredEvent,
 } from "@t3tools/contracts/orchestrationV2";
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
