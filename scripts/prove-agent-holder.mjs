@@ -1,5 +1,5 @@
 // Replaces the server while a Claude turn runs (real CLI, fake API, own data) and shows what survives.
-//   node scripts/prove-agent-holder.mjs [command|stream|approval|background|subagent|mcp] [flags]
+//   node scripts/prove-agent-holder.mjs [command|stream|approval|background|subagent|mcp|call] [flags]
 // `--off`: no holder (today's behavior). `--crash`: SIGKILL the server. `--keep`: keep the temp directory.
 // `--then-off`: second server without the holder. `--alone`: no second server. The CLI must end in both.
 import * as NodeAssert from "node:assert/strict";
@@ -72,6 +72,7 @@ const plans = {
     },
     { text: answer },
   ],
+  call: [bash({ command: ticks(1) }), { call: true }, { call: true }, { text: answer }],
   mcp: [bash({ command: ticks(30) }), { mcp: true }, { mcp: true }, { text: answer }],
 };
 const plan = plans[scenario];
@@ -109,6 +110,12 @@ const api = NodeHttp.createServer(async (request, response) => {
     step =
       [bash({ command: ticks(40) }), { text: "The subagent counted." }][subagentStep++] ?? step;
   else if (agent) step = plan[mainStep++] ?? step;
+  if (step.call) {
+    const tool = body.tools.find(({ name }) => name === "mcp__t3-code__request_secret");
+    step = tool
+      ? { tool: tool.name, input: { label: "Proof", reason: "Stays open during the switch" } }
+      : { tool: "ToolSearch", input: { query: "select:mcp__t3-code__request_secret" } };
+  }
   if (step.mcp) {
     const tool = body.tools.find(({ name }) => name === "mcp__t3-code__list_thread_issues");
     step = tool
@@ -333,7 +340,8 @@ try {
   else
     await until(
       () =>
-        file("ticks.log").split("\n").length >= 4 || (scenario === "stream" && file("ticks.log")),
+        file("ticks.log").split("\n").length >= 4 ||
+        (["stream", "call"].includes(scenario) && file("ticks.log")),
       60_000,
       "the command",
     );
@@ -341,6 +349,12 @@ try {
     await until(() => requests.some(({ step }) => step.text === answer), 60_000, "the answer");
     await NodeTimersPromises.setTimeout(4_000);
   }
+  if (scenario === "call")
+    await until(
+      () => rows("turn_items").some(({ type }) => type === "secret_request"),
+      60_000,
+      "the open T3 Code call",
+    );
   if (scenario === "background")
     await until(
       () => rows("runs").some(({ status }) => status === "completed"),
@@ -362,6 +376,13 @@ try {
     `before the switch: cli ${before.cli}, command ${before.shell}, tick ${ticksBefore}, last text "${partial.slice(-20)}"`,
   );
 
+  if (holder && scenario !== "call") {
+    const asked = Date.now();
+    const prepared = await cli("prepare-restart", "--wait", "1s", "--hold-for", "1s").catch(
+      (error) => ({ stdout: error.message }),
+    );
+    log(`safe to restart after ${Date.now() - asked} ms: ${prepared.stdout.trim().slice(0, 200)}`);
+  }
   const stopping = Date.now();
   server.child.kill(crash ? "SIGKILL" : "SIGTERM");
   await server.exited;
@@ -434,7 +455,7 @@ try {
     const checks = {
       "same CLI process":
         scenario === "approval" ? undefined : before.cli !== undefined && before.cli === after.cli,
-      "same command process": ["approval", "stream"].includes(scenario)
+      "same command process": ["approval", "stream", "call"].includes(scenario)
         ? undefined
         : before.shell !== undefined && before.shell === after.shell,
       "command ran once, every tick in order":
@@ -451,6 +472,10 @@ try {
       "nothing left running": rows("turn_items").every(
         ({ status }) => !["running", "waiting", "pending"].includes(status),
       ),
+      "the open T3 call was told to try again":
+        scenario === "call"
+          ? requests.some(({ last }) => last.includes("T3 Code restarted before this call"))
+          : undefined,
       "T3 tool answered after the switch":
         scenario === "mcp"
           ? requests.some(({ results }) =>

@@ -7319,6 +7319,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
     );
   const mcpSessions = yield* McpProviderSessions.McpProviderSessions;
   const toolHold = yield* ClaudeToolHold;
+  const holders = yield* AgentHolder.AgentHolders;
   const serverSettings = yield* Effect.serviceOption(ServerSettings.ServerSettingsService);
   const gatewaySignInRequired = (threadId: ThreadId, server: string) =>
     mcpSessions
@@ -17085,7 +17086,10 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
           if (mcpSession?.refreshGatewayTools && !isClaudeProviderContinuationTurn(turnInput)) {
             mcpSession = yield* mcpSession.refreshGatewayTools(turnInput.appThread);
           }
-          const toolCalls = toolHold.session(turnInput.threadId);
+          const toolCalls = toolHold.session(
+            turnInput.threadId,
+            () => holders?.isHeld(turnInput.threadId) === true,
+          );
           const skipForSteer =
             (beforeTool: HookCallback): HookCallback =>
             async (hookInput, toolUseId, options) =>

@@ -15,6 +15,7 @@ import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as ChildProcess from "effect/process/ChildProcess";
 import type * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as Schema from "effect/Schema";
@@ -34,8 +35,8 @@ const EXIT_MARK = "!exit ";
 const GO = new TextEncoder().encode("go\n");
 
 // Keeps an agent's named pipes open itself, so the agent never sees one close between two servers.
-// Its watcher reads `server`, which a server holds open: `end` closes the agent's stdin, and after
-// `grace` seconds without a server the group ends. TERM is trapped, because an agent would inherit
+// Its watcher reads `server`, which a server holds open: `end` closes the agent's stdin, and the
+// group ends after `grace` seconds without a server, or once `server` is gone. TERM is trapped, because an agent would inherit
 // an ignored one. The first line gates the agent until the server has recorded it.
 const HOLDER = `read -r _ || exit 1
 d=$1 grace=$2
@@ -53,7 +54,7 @@ trap : TERM
     {
       kill -KILL "$timer"
       while read -r line; do [ "$line" != end ] || exec 3<&-; done
-    } <"$d/server"
+    } <"$d/server" || kill -KILL 0
   done
 } </dev/null >/dev/null 2>&1 4<&- 5<&- &
 watcher=$!
@@ -77,10 +78,10 @@ const HeldAgent = Schema.Struct({
 });
 export type HeldAgent = typeof HeldAgent.Type;
 const decodeHeldAgent = Schema.decodeUnknownSync(Schema.fromJsonString(HeldAgent));
-const decodeType = Schema.decodeUnknownSync(
+const decodeType = Schema.decodeUnknownOption(
   Schema.fromJsonString(Schema.Struct({ type: Schema.String })),
 );
-const decodeRoster = Schema.decodeUnknownSync(
+const decodeRoster = Schema.decodeUnknownOption(
   Schema.fromJsonString(Schema.Struct({ tasks: Schema.Array(Schema.Unknown) })),
 );
 
@@ -315,13 +316,16 @@ export class HeldProcess extends NodeEvents.EventEmitter {
     )
       return;
     if (head.includes('"subtype":"background_tasks_changed"'))
-      this.backgroundTasks = decodeRoster(line.toString()).tasks.length;
+      this.backgroundTasks = Option.match(decodeRoster(line.toString()), {
+        onNone: () => this.backgroundTasks,
+        onSome: ({ tasks }) => tasks.length,
+      });
     else if (head.includes('"subtype":"init"')) this.turnOpen = true;
     // A result's keys come in no fixed order, unlike the other frames.
     else if (
       line.length > 1 &&
       !head.startsWith('{"type":') &&
-      decodeType(line.toString()).type === "result"
+      Option.exists(decodeType(line.toString()), ({ type }) => type === "result")
     )
       this.turnOpen = false;
     this.stdout.write(line);
@@ -390,6 +394,8 @@ export interface AgentHoldersShape {
   readonly attach: (agent: HeldAgent) => HeldProcess;
   /** The scopes of the agents `detach` left running. */
   readonly leftUnits: ReadonlySet<string>;
+  /** Ends once `detach` has left the thread's agent running. */
+  readonly left: (threadId: string) => Effect.Effect<void>;
   /** Leaves every working agent to the next server. An idle one ends with its session as usual. */
   readonly detach: Effect.Effect<void>;
 }
@@ -439,7 +445,7 @@ const make = Effect.gen(function* () {
     // A launch another server has not recorded yet looks the same as one it never will.
     if (agent === undefined && now - NodeFS.statSync(directory).mtimeMs < GRACE_SECONDS * 1_000)
       continue;
-    if (agent !== undefined && isAlive(agent.owner)) continue;
+    if (agent !== undefined && agent.owner.pid !== process.pid && isAlive(agent.owner)) continue;
     if (agent !== undefined && isAlive(agent)) {
       inherited.set(agent.threadId, agent);
       continue;
@@ -448,14 +454,29 @@ const make = Effect.gen(function* () {
   }
 
   const leftUnits = new Set<string>();
+  const leaving = yield* Deferred.make<void>();
   const live = new Map<HeldProcess, Pick<HeldAgent, "threadId" | "unit">>();
   const own = (child: HeldProcess, agent: Pick<HeldAgent, "threadId" | "unit">) => {
     live.set(child, agent);
-    child.once("exit", () => live.delete(child));
+    // Closing its session reports the exit of an agent that was left running too.
+    child.once("exit", () => {
+      if (!child.detached) live.delete(child);
+    });
   };
   return {
     inherited,
     leftUnits,
+    left: (threadId) =>
+      Deferred.await(leaving).pipe(
+        Effect.andThen(
+          Effect.suspend(() => {
+            const left = [...live].some(
+              ([child, agent]) => child.detached && agent.threadId === threadId,
+            );
+            return left ? Effect.void : Effect.never;
+          }),
+        ),
+      ),
     isHeld: (threadId) =>
       inherited.has(threadId) ||
       [...live].some(
@@ -546,7 +567,7 @@ const make = Effect.gen(function* () {
         child.detach();
         if (unit !== undefined) leftUnits.add(unit);
       }
-    }),
+    }).pipe(Effect.andThen(Deferred.succeed(leaving, undefined)), Effect.asVoid),
   } satisfies AgentHoldersShape;
 });
 
