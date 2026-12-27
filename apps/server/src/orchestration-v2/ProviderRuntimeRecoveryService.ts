@@ -31,6 +31,7 @@ import * as EffectOutbox from "./EffectOutbox.ts";
 import * as EventSink from "./EventSink.ts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as ProjectionStore from "./ProjectionStore.ts";
+import * as AgentHolder from "../process/agentHolder.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { adoptStepTurn } from "../workflows/WorkflowStore.ts";
 import {
@@ -233,6 +234,7 @@ const cancelledItem = (
 
 export const make = Effect.gen(function* () {
   const settings = yield* ServerSettings.ServerSettingsService;
+  const holders = yield* AgentHolder.AgentHolders;
   const launches = yield* Effect.serviceOption(DelegateLaunches.DelegateLaunches);
   const projections = yield* ProjectionStore.ProjectionStoreV2;
   const eventSink = yield* EventSink.EventSinkV2;
@@ -1073,7 +1075,12 @@ export const make = Effect.gen(function* () {
           });
         }
         // Queued runs and unsent resumes leave no visible turn behind, so there is nothing to explain.
-        if (run.status === "queued" || unsentResumeRunIds.includes(run.id)) continue;
+        if (
+          run.status === "queued" ||
+          unsentResumeRunIds.includes(run.id) ||
+          holders?.isHeld(projection.thread.id)
+        )
+          continue;
         events.push({
           id: yield* allocateEventId(),
           type: "turn-item.updated",
@@ -1307,6 +1314,7 @@ export const make = Effect.gen(function* () {
           ? restartContinuationRun(
               { ...projection, providerSessions: sessionsLiveAtStart(projection, stoppedThisPass) },
               now,
+              holders?.isHeld(projection.thread.id),
             )
           : undefined;
       let processLossCount = 1;
@@ -1454,9 +1462,10 @@ export const make = Effect.gen(function* () {
               ),
             );
             const enabled =
-              continueAfterRestart !== null &&
-              resolveProjectSettings(continueAfterRestart, projection.thread.projectId).settings
-                .continueThreadsAfterServerUpdate;
+              holders?.isHeld(threadId) === true ||
+              (continueAfterRestart !== null &&
+                resolveProjectSettings(continueAfterRestart, projection.thread.projectId).settings
+                  .continueThreadsAfterServerUpdate);
             const result = yield* reconcileProjection(
               projection,
               trigger,
@@ -1537,22 +1546,29 @@ export const make = Effect.gen(function* () {
     const enabledProjects = Object.entries(enabled.projectSettingsOverrides)
       .filter(([, overrides]) => overrides.continueThreadsAfterServerUpdate === true)
       .map(([id]) => id);
-    if (!enabled.continueThreadsAfterServerUpdate && enabledProjects.length === 0) return;
+    const heldThreads = holders?.heldThreads() ?? new Set<string>();
+    if (
+      !enabled.continueThreadsAfterServerUpdate &&
+      enabledProjects.length === 0 &&
+      heldThreads.size === 0
+    )
+      return;
     const disabledProjects = Object.entries(enabled.projectSettingsOverrides)
       .filter(([, overrides]) => overrides.continueThreadsAfterServerUpdate === false)
       .map(([id]) => id);
-    const threadIds = yield* projections.getRecoveryThreadIds(
+    const continued = yield* projections.getRecoveryThreadIds(
       "restart-continuations",
       enabled.continueThreadsAfterServerUpdate
         ? { exclude: disabledProjects }
         : { include: enabledProjects },
     );
     yield* Effect.forEach(
-      threadIds,
+      new Set([...continued, ...[...heldThreads].map((id) => ThreadId.make(id))]),
       (threadId) =>
         Effect.gen(function* () {
           const projection = yield* projections.getRuntimeRecoveryProjection(threadId);
           if (
+            !heldThreads.has(threadId) &&
             !resolveProjectSettings(enabled, projection.thread.projectId).settings
               .continueThreadsAfterServerUpdate
           )
@@ -1560,6 +1576,7 @@ export const make = Effect.gen(function* () {
           const run = restartContinuationRun(
             yield* rewindUnacceptedRuns(projection),
             yield* DateTime.now,
+            heldThreads.has(threadId),
           );
           if (!run) return;
           const waitingRuns = isSettledRun(run)
