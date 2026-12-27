@@ -816,6 +816,13 @@ const hasStderrLine = (stderr: string, prefixes: ReadonlyArray<string>) =>
 /** Operation of the error raised when Git cannot say whether a cwd is a work tree. */
 export const WORK_TREE_PROBE_OPERATION = "GitVcsDriver.probeWorkTree";
 
+/** A capture with more small new objects than this publishes them as one pack. */
+const MAX_LOOSE_CHECKPOINT_OBJECTS = 64;
+/** Packing compresses an object again, which for a larger one takes longer than its disk flush. */
+const MAX_PACKED_CHECKPOINT_OBJECT_BYTES = 16 * 1024;
+const isFanout = (directory: string) => /^[0-9a-f]{2}$/.test(directory);
+const isLooseObject = (name: string) => /^(?:[0-9a-f]{38}|[0-9a-f]{62})$/.test(name);
+
 const gitCommand = Effect.fn("GitVcsDriver.gitCommand")(
   (
     process: VcsProcess.VcsProcess["Service"],
@@ -1342,6 +1349,10 @@ export const makeVcsDriverShape = Effect.fn("makeGitVcsDriverShape")(function* (
 
   // A checkpoint is not the user's Git command, so its ref writes don't run their hooks.
   const updateRef = ["-c", "core.hooksPath=/dev/null", "update-ref"] as const;
+  // A Linux capture flushes its objects when it publishes them. Until then they sit in a private
+  // directory no ref can reach, and Git would flush them one at a time as it writes.
+  const flushAtPublish = hostPlatform !== "darwin" && hostPlatform !== "win32";
+  const privateWrite = flushAtPublish ? (["-c", "core.fsync=none"] as const) : durableWrite;
 
   // Checkpoints must handle existing paths beyond Windows MAX_PATH, even when
   // core.longpaths is disabled in the user's Git configuration.
@@ -1954,7 +1965,7 @@ export const makeVcsDriverShape = Effect.fn("makeGitVcsDriverShape")(function* (
       const operation = VcsProcess.CHECKPOINT_CAPTURE_OPERATION;
       const totalBytes = yield* Effect.gen(function* () {
         const directories = (yield* fileSystem.readDirectory(input.privateObjects)).filter(
-          (directory) => directory === "pack" || /^[0-9a-f]{2}$/.test(directory),
+          (directory) => directory === "pack" || isFanout(directory),
         );
         let bytes = 0;
         for (const directory of directories) {
@@ -2583,17 +2594,63 @@ export const makeVcsDriverShape = Effect.fn("makeGitVcsDriverShape")(function* (
           }
         }
 
-        // Git writers have exited; bound publication by fanout directory.
-        const publishObjects = fileSystem.readDirectory(privateObjects).pipe(
-          Effect.flatMap((directories) =>
-            Effect.forEach(
-              directories.filter(
-                (directory) => directory === "pack" || /^[0-9a-f]{2}$/.test(directory),
+        // A disk flush per object takes seconds for thousands of files; a pack needs only a few.
+        // Returns the objects it packed. The rest are published loose.
+        const packSmallObjects = Effect.gen(function* () {
+          const fanouts = (yield* fileSystem.readDirectory(privateObjects)).filter(isFanout);
+          const loose = (yield* Effect.forEach(
+            fanouts,
+            (fanout) =>
+              Effect.map(fileSystem.readDirectory(path.join(privateObjects, fanout)), (names) =>
+                names.filter(isLooseObject).map((name) => ({ fanout, name })),
               ),
+            { concurrency: 16 },
+          )).flat();
+          if (loose.length <= MAX_LOOSE_CHECKPOINT_OBJECTS) return new Set<string>();
+          const small = (yield* Effect.forEach(
+            loose,
+            ({ fanout, name }) =>
+              Effect.map(fileSystem.stat(path.join(privateObjects, fanout, name)), ({ size }) =>
+                Number(size) <= MAX_PACKED_CHECKPOINT_OBJECT_BYTES ? [`${fanout}${name}`] : [],
+              ),
+            { concurrency: 16 },
+          )).flat();
+          if (small.length <= MAX_LOOSE_CHECKPOINT_OBJECTS) return new Set<string>();
+          const packs = path.join(privateObjects, "pack");
+          yield* fileSystem.makeDirectory(packs, { recursive: true });
+          yield* execute({
+            operation,
+            cwd: input.cwd,
+            args: [...durableWrite, "pack-objects", "-q", "--window=0", path.join(packs, "pack")],
+            stdin: `${small.join("\n")}\n`,
+            env: commitEnv,
+          });
+          return new Set(small);
+        }).pipe(
+          Effect.catch((cause) =>
+            Effect.logDebug("checkpoint objects stay loose", { cwd: input.cwd, cause }).pipe(
+              Effect.as(new Set<string>()),
+            ),
+          ),
+        );
+
+        // Git writers have exited; bound publication by fanout directory.
+        const publishObjects = (
+          flushAtPublish ? packSmallObjects : Effect.succeed(new Set<string>())
+        ).pipe(
+          // Listed after packing, which can create the pack directory.
+          Effect.zip(fileSystem.readDirectory(privateObjects)),
+          Effect.flatMap(([packed, directories]) =>
+            Effect.forEach(
+              directories.filter((directory) => directory === "pack" || isFanout(directory)),
               (directory) =>
                 Effect.gen(function* () {
                   const source = path.join(privateObjects, directory);
                   const destination = path.join(sharedObjects, directory);
+                  const names = (yield* fileSystem.readDirectory(source)).filter(
+                    (name) => !packed.has(`${directory}${name}`),
+                  );
+                  if (names.length === 0) return;
                   // Most fanouts already exist; avoid constructing an EEXIST error
                   // for each of them on every capture. mkdir still handles the race.
                   if (!(yield* fileSystem.exists(destination)))
@@ -2612,7 +2669,15 @@ export const makeVcsDriverShape = Effect.fn("makeGitVcsDriverShape")(function* (
                       ),
                       Effect.uninterruptible,
                     );
-                  const names = yield* fileSystem.readDirectory(source);
+                  const flushObject = (name: string) =>
+                    flushAtPublish
+                      ? Effect.scoped(
+                          Effect.flatMap(
+                            fileSystem.open(path.join(source, name), { flag: "r" }),
+                            (file) => file.sync,
+                          ),
+                        )
+                      : Effect.void;
                   // Per-object spans would swamp the capture span for large workspaces.
                   const linkObject = Effect.fnUntraced(function* (name: string) {
                     const from = path.join(source, name);
@@ -2637,8 +2702,8 @@ export const makeVcsDriverShape = Effect.fn("makeGitVcsDriverShape")(function* (
                   });
                   if (directory !== "pack") {
                     yield* Effect.forEach(
-                      names.filter((name) => /^(?:[0-9a-f]{38}|[0-9a-f]{62})$/.test(name)),
-                      linkObject,
+                      names.filter(isLooseObject),
+                      (name) => Effect.andThen(flushObject(name), linkObject(name)),
                       { discard: true },
                     );
                     return;
@@ -2648,17 +2713,17 @@ export const makeVcsDriverShape = Effect.fn("makeGitVcsDriverShape")(function* (
                     if (!/^pack-(?:[0-9a-f]{40}|[0-9a-f]{64})\.pack$/.test(name)) continue;
                     const base = name.slice(0, -5);
                     if (!files.has(`${base}.idx`)) continue;
+                    const group = [".keep", ".promisor", ".rev", ".idx", ".pack"]
+                      .map((extension) => `${base}${extension}`)
+                      .filter((file) => files.has(file));
+                    yield* Effect.forEach(group, flushObject, { discard: true });
                     // Link metadata before the pack so an I/O error cannot strand a
                     // large unindexed pack. Defer cancellation across this short group
                     // of links. Never roll back shared links: a concurrent writer may
                     // already depend on them. Ref publication still happens last.
-                    yield* Effect.forEach(
-                      [".keep", ".promisor", ".rev", ".idx", ".pack"]
-                        .map((extension) => `${base}${extension}`)
-                        .filter((file) => files.has(file)),
-                      linkObject,
-                      { discard: true },
-                    ).pipe(Effect.uninterruptible);
+                    yield* Effect.forEach(group, linkObject, { discard: true }).pipe(
+                      Effect.uninterruptible,
+                    );
                   }
                 }),
               { concurrency: 16, discard: true },
@@ -2678,7 +2743,7 @@ export const makeVcsDriverShape = Effect.fn("makeGitVcsDriverShape")(function* (
             input.cwd,
             [
               ...indexConfig,
-              ...durableWrite,
+              ...privateWrite,
               ...longPaths,
               // safecrlf=true refuses LF files under CRLF conversion; capture them as Git's default does.
               "-c",
@@ -2861,7 +2926,7 @@ export const makeVcsDriverShape = Effect.fn("makeGitVcsDriverShape")(function* (
             : (yield* execute({
                 operation,
                 cwd: input.cwd,
-                args: [...indexConfig, ...durableWrite, "write-tree"],
+                args: [...indexConfig, ...privateWrite, "write-tree"],
                 env: commitEnv,
               })).stdout.trim();
         if (treeOid.length === 0) {
@@ -3011,7 +3076,7 @@ export const makeVcsDriverShape = Effect.fn("makeGitVcsDriverShape")(function* (
                 const startTree = (yield* execute({
                   operation,
                   cwd: input.cwd,
-                  args: [...indexConfig, ...durableWrite, "write-tree"],
+                  args: [...indexConfig, ...privateWrite, "write-tree"],
                   env: commitEnv,
                 })).stdout.trim();
                 if (startTree === "" || startTree === tree) return null;
@@ -3019,7 +3084,7 @@ export const makeVcsDriverShape = Effect.fn("makeGitVcsDriverShape")(function* (
                   operation,
                   cwd: input.cwd,
                   args: [
-                    ...durableWrite,
+                    ...privateWrite,
                     "commit-tree",
                     startTree,
                     "-p",
@@ -3059,7 +3124,7 @@ export const makeVcsDriverShape = Effect.fn("makeGitVcsDriverShape")(function* (
           operation,
           cwd: input.cwd,
           args: [
-            ...durableWrite,
+            ...privateWrite,
             "commit-tree",
             treeOid,
             ...(headExists ? ["-p", parentHead || "HEAD"] : []),
