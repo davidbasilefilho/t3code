@@ -293,6 +293,8 @@ save_data() {
   mkdir -p "$saved"
   chmod 700 "$home/backups"
   cp --reflink=auto "$app" "$saved/T3-Code.AppImage"
+  # The app keeps its data without copy on write, and only a folder set the same way can share its blocks.
+  chattr +C "$saved" 2>/dev/null || :
   # Shared blocks take no space and no writes. The open read keeps the log from starting over, so what the first copy
   # missed of a checkpoint is still in the second.
   sqlite3 "file:$data/statev2.sqlite?mode=ro" ".timeout 10000" 'BEGIN' 'SELECT count(*) FROM sqlite_schema' \
@@ -459,6 +461,8 @@ swap() {
   mkdir -p "$saved"
   chmod 700 "$home/backups"
   cp --reflink=auto "$app" "$saved/T3-Code.AppImage"
+  # The app keeps its data without copy on write, and only a folder set the same way can share its blocks.
+  chattr +C "$saved" 2>/dev/null || :
   # Until it opens, the idle check does not try this one again.
   version=$(basename "$(dirname "$1")" | sed -E 's/-[0-9a-f]{12}$//')
   echo "$version" >"$home/failed-install"
