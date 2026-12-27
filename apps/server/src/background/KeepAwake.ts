@@ -183,7 +183,7 @@ const pendingBackgroundWork = (sql: SqlClient.SqlClient) => sql`
           )
 `;
 
-// Background work, or a running native subagent.
+// That background work, or a running native subagent.
 const backgroundWork = (sql: SqlClient.SqlClient) => sql`
       EXISTS (${pendingBackgroundWork(sql)})
       -- Claude's background agents outlive their run without appearing in pendingBackgroundTasks.
@@ -295,6 +295,9 @@ export const restartBlockedThreads = Effect.gen(function* () {
         SELECT 1 FROM orchestration_v2_projection_runtime_requests AS request
         WHERE request.status = 'pending'
           AND request.kind NOT IN ('dynamic_tool_call', 'auth_refresh')
+          -- An agent works past a question it gets the answer to as a message.
+          AND CASE WHEN json_valid(request.payload_json)
+              THEN json_extract(request.payload_json, '$.responseCapability.type') END IS NOT 'message'
           AND (request.thread_id = blocked.thread_id OR request.thread_id IN (
             -- A Codex subagent asks in its own thread.
             SELECT child_thread_id FROM orchestration_v2_projection_subagents
@@ -337,7 +340,6 @@ const changesWork = (event: OrchestrationV2DomainEvent) => workEvents.has(event.
 export const changesRestartBlockers = (event: OrchestrationV2DomainEvent) =>
   changesWork(event) ||
   event.type === "runtime-request.updated" ||
-  event.type === "subagent.updated" ||
   // Other items stream, and would read this again for every token.
   (event.type === "turn-item.updated" && event.payload.type === "secret_request");
 

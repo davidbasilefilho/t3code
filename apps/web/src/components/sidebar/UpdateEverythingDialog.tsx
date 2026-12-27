@@ -39,7 +39,13 @@ const runningThreadsAtom = Atom.family((environmentIds: string) =>
       );
     return {
       running: threads.length,
-      needsInput: threads.filter((thread) => thread.pendingRuntimeRequest !== null).length,
+      needsInput: threads.filter(
+        ({ pendingRuntimeRequest: request }) =>
+          request !== null &&
+          request.blocking !== false &&
+          request.kind !== "dynamic_tool_call" &&
+          request.kind !== "auth_refresh",
+      ).length,
     };
   }).pipe(
     Atom.withEquality(Equal.equals),
