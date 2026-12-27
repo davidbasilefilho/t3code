@@ -23,7 +23,7 @@ import {
   getProviderUpdateRunOutcome,
   type ProviderUpdateRunOutcome,
 } from "@t3tools/client-runtime/provider-update-all";
-import { useProviderUpdates } from "../ProviderUpdatesAction";
+import { useProviderUpdates, useUncheckedProvidersNote } from "../ProviderUpdatesAction";
 import { canUpdateServer, type ServerUpdateOutcome, useServerUpdate } from "../ServerUpdateAction";
 import {
   type ChannelSwitchRelease,
@@ -129,6 +129,7 @@ export function useUpdateEverything(
   const providerUpdates = useProviderUpdates();
   // A track switch moves app and servers only; provider updates stay a separate choice.
   const providers = channelSwitch ? { machines: [], updateAll: async () => [] } : providerUpdates;
+  const uncheckedProvidersNote = useUncheckedProvidersNote();
   const updateServer = useServerUpdate();
   const stageServerUpdate = useAtomCommand(serverEnvironment.stageServerUpdate, {
     reportFailure: false,
@@ -151,6 +152,7 @@ export function useUpdateEverything(
     machines,
     ...view,
     restarts,
+    uncheckedProvidersNote: channelSwitch ? null : uncheckedProvidersNote,
     run: async ({
       downloadLocal,
       resolveInstallVersion,
