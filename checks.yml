@@ -63,6 +63,22 @@ jobs:
         if: ${{ !cancelled() }}
         run: xargs -a "$RUNNER_TEMP/tests" vp test run
 
+      # A new nightly or a new Claude Code can break this without breaking a test: the real CLI works on while the server
+      # is replaced under it. The model is a fake one on the same machine.
+      - name: Claude keeps working while the server is replaced
+        if: ${{ !cancelled() }}
+        run: |
+          npm install --global --no-audit --no-fund @anthropic-ai/claude-code
+          claude --version
+          export CLAUDE_BIN=$(command -v claude) XDG_RUNTIME_DIR=$RUNNER_TEMP/run
+          mkdir -m 700 "$XDG_RUNTIME_DIR"
+          for scenario in command stream approval background subagent mcp call 'command --crash' 'command --no-continue'; do
+            echo "::group::$scenario"
+            timeout -k 10 5m node scripts/prove-agent-holder.mjs $scenario || { echo "::error::$scenario"; failed=1; }
+            echo "::endgroup::"
+          done
+          exit "${failed:-0}"
+
   # Beside the checks, not after them. What comes out is opened here and then only renamed, never built again.
   build:
     name: Build and open the app
