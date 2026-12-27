@@ -124,12 +124,12 @@ function EnvironmentDetail({ environmentId }: { readonly environmentId: Environm
   const refusal = checkedRelease?.targetVersion
     ? refusedUpdateReason(config, checkedRelease.targetVersion)
     : null;
-  const updateFailure =
-    updateState.status === "failed"
-      ? splitMoreInfoLink(serverUpdateFailureText(updateState, messages))
-      : refusal !== null
-        ? splitMoreInfoLink(refusal)
-        : null;
+  const updateFailureText = scheduledUpdate
+    ? scheduledUpdate.failure
+    : updateState.status === "failed"
+      ? serverUpdateFailureText(updateState, messages)
+      : refusal;
+  const updateFailure = updateFailureText ? splitMoreInfoLink(updateFailureText) : null;
 
   async function run(label: string, action: () => Promise<void>) {
     if (pendingRef.current) return;
@@ -345,19 +345,13 @@ function EnvironmentDetail({ environmentId }: { readonly environmentId: Environm
                           ? gt`Restarting and reconnecting…`
                           : gt`Downloading update…`}
                       </Text>
-                    ) : scheduledUpdate ? (
-                      <Text
-                        className={
-                          scheduledUpdate.failure === undefined
-                            ? "text-sm text-foreground-muted"
-                            : "text-sm text-danger-foreground"
-                        }
-                      >
-                        {scheduledUpdateText(scheduledUpdate, messages)}
-                      </Text>
                     ) : updateFailure ? (
                       <Text selectable className="text-sm text-danger-foreground">
                         {updateFailure.text}
+                      </Text>
+                    ) : scheduledUpdate ? (
+                      <Text className="text-sm text-foreground-muted">
+                        {scheduledUpdateText(scheduledUpdate, messages)}
                       </Text>
                     ) : null}
                     {checkedRelease && !updatesDenial && !scheduledUpdate ? (
@@ -391,7 +385,7 @@ function EnvironmentDetail({ environmentId }: { readonly environmentId: Environm
                       onPress={() => void tryOpenExternalUrl(supportUrl)}
                     />
                   ) : null}
-                  {scheduledUpdate && !running ? (
+                  {scheduledUpdate ? (
                     <>
                       {updatesDenial ? null : (
                         <SettingsActionRow
@@ -416,7 +410,7 @@ function EnvironmentDetail({ environmentId }: { readonly environmentId: Environm
                         label={
                           scheduledUpdate.failure === undefined ? gt`Cancel update` : gt`Dismiss`
                         }
-                        disabled={disabled}
+                        disabled={!allowed || providerUpdateBlocked}
                         loading={pending === "cancel-update"}
                         onPress={() =>
                           void run("cancel-update", async () => {
