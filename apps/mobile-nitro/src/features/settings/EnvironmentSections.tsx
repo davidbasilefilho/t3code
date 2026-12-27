@@ -1,3 +1,4 @@
+import { providerUpdateCheckFailed } from "@t3tools/client-runtime/provider-update";
 import { useAtomValue } from "@effect/atom-react";
 import {
   canRemoveRoute,
@@ -522,7 +523,11 @@ export function ProvidersSection(props: { readonly environmentId: EnvironmentId 
             : provider.driver !== "acpRegistry" && isProviderCheckPending(provider)
               ? m(msg("Checking…"))
               : m(msg("Not installed"));
-          const latest = provider.versionAdvisory?.latestVersion;
+          const checkFailed = providerUpdateCheckFailed(
+            provider.versionAdvisory,
+            provider.compatibilityAdvisory,
+          );
+          const latest = checkFailed ? null : provider.versionAdvisory?.latestVersion;
           const update = provider.updateState;
           const providerUpdating = updatingProviders.has(provider.instanceId);
           return (
@@ -536,6 +541,7 @@ export function ProvidersSection(props: { readonly environmentId: EnvironmentId 
                   update === undefined || update.status === "idle"
                     ? undefined
                     : (update.message ?? m(PROVIDER_UPDATE_LABELS[update.status])),
+                  checkFailed ? m(msg("Could not check for updates")) : undefined,
                   provider.compatibilityAdvisory?.message,
                   provider.unavailableReason ?? provider.message,
                   provider.versionAdvisory?.status === "behind_latest" &&
