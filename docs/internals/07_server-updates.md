@@ -118,6 +118,24 @@ hook, and recovery continues the turn after the restart. Three things are easy t
 The `RestartGate` closes only for the last check. Closing it for the whole wait would hold back the
 answers the wait is for.
 
+## Agents that outlive the server
+
+On Linux a small shell holds the named pipes of each Claude process (`agentHolder.ts`), so a server can
+stop and the next one can go on reading. Neither the agent nor its commands notice. What to keep in mind:
+
+- The shell is the only part that still runs without a server, and an update cannot replace one that
+  is running. Logic belongs in the server, and the pipes, the record and the journal are read by the
+  next version, so changing them needs a server that still reads the old form.
+- The journal is what the agent printed since its turn began. The next server reads all of it again,
+  as if the turn had started there.
+- A thread is held only while its agent works. Whatever `isHeld` answers, recovery must continue that
+  thread, whatever its settings say, because an agent nobody takes over ends after two minutes.
+- Anything that stops agents at shutdown or start (process groups, systemd scopes, session finalizers)
+  has to leave the held ones out.
+- A T3 tool call is answered by the server, so it cannot survive. It is told that T3 Code restarted.
+
+`node scripts/prove-agent-holder.mjs` replaces a real server under a real Claude CLI with a fake model.
+
 ## Recovering interrupted threads
 
 - On startup, retire effects tied to the lost process before admitting new work.
