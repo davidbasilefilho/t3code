@@ -347,11 +347,14 @@ news() {
   *) return 0 ;;
   esac
   now=$(date +%s)
-  ((now - $(stat -c %Y "$home/last-news" 2>/dev/null || echo 0) >= 3 * 3600)) || return 0
+  [[ -n ${T3CODE_FORK_TURN:-} ]] || ((now - $(stat -c %Y "$home/last-news" 2>/dev/null || echo 0) >= 3 * 3600)) || return 0
   # The heavy work of other sessions does not put it off: with several at work there is always some, and the queue takes turns.
   ! gaming || return 0
+  # Whoever measures on this PC holds the builds back with this file. One that comes through their queue already has its turn.
+  local turn=()
+  [[ -n ${T3CODE_FORK_TURN:-} ]] || { [[ ! -e $home/hold-build ]] || return 0; turn=(queue run --); }
   touch "$home/last-news"
-  T3CODE_FORK_LOCKED=1 queue run ${T3CODE_FORK_FIRST:+--first} -- "$HOME/.local/bin/t3code-fork" build nightly && [[ -f $file ]] || {
+  T3CODE_FORK_LOCKED=1 "${turn[@]}" "$HOME/.local/bin/t3code-fork" build nightly && [[ -f $file ]] || {
     tell 'Saiu uma nightly nova, mas não consegui montar a minha versão dela.'
     return 1
   }
@@ -525,7 +528,7 @@ threads_working() {
 # Not after I went back to the official build, and not into one that already failed to open.
 idle() {
   local offered=$home/feed/nightly-linux.yml version file
-  [[ -f $offered && ! -e $home/stay-official ]] || return 0
+  [[ -f $offered && ! -e $home/stay-official && ! -e $home/hold-build ]] || return 0
   note_installed
   version=$(sed -n 's/^version: //p' "$offered")
   [[ $version != "$(cat "$home/installed-version" 2>/dev/null)" && $version != "$(cat "$home/failed-install" 2>/dev/null)" ]] || return 0
