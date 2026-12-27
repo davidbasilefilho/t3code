@@ -116,6 +116,7 @@ import {
   mcpAppToolResourceUri,
 } from "@t3tools/shared/mcpApp";
 import { AgentScope, createScopeStopper } from "@t3tools/shared/AgentScope";
+import * as AgentHolder from "../../process/agentHolder.ts";
 import * as LaunchedChild from "../../process/launchedChild.ts";
 import * as ProviderProcesses from "../../process/providerProcesses.ts";
 import * as SpawnWorker from "../../process/SpawnWorker.ts";
@@ -1768,6 +1769,22 @@ function withoutClaudeCanUseToolShadowedWarning<A>(run: () => A): A {
   }
 }
 
+/** The CLI asks its open questions again as soon as a server attaches, before a turn can show them. */
+function afterClaudeReplay(
+  options: ClaudeAgentSdkQueryOptions,
+  ready: Effect.Effect<void>,
+): Pick<ClaudeAgentSdkQueryOptions, "canUseTool" | "onElicitation" | "onUserDialog"> {
+  const after =
+    <Args extends ReadonlyArray<unknown>, A>(callback: (...args: Args) => Promise<A>) =>
+    (...args: Args) =>
+      Effect.runPromise(ready).then(() => callback(...args));
+  return {
+    ...(options.canUseTool && { canUseTool: after(options.canUseTool) }),
+    ...(options.onElicitation && { onElicitation: after(options.onElicitation) }),
+    ...(options.onUserDialog && { onUserDialog: after(options.onUserDialog) }),
+  };
+}
+
 export interface ClaudeAgentSdkBindings {
   readonly query?: typeof query;
 }
@@ -1790,6 +1807,7 @@ export const makeClaudeQueryRunner = (
     const catalogDirectory = state && path.join(state.stateDir, "mcp-catalogs");
     const agentScope = yield* AgentScope;
     const providerProcesses = yield* ProviderProcesses.ProviderProcesses;
+    const holders = yield* AgentHolder.AgentHolders;
     const platform = yield* HostProcess.Platform;
     const runFork = Effect.runForkWith(yield* Effect.context<never>());
     // On Linux the server's spawner is the process launcher, so the CLI never forks the server.
@@ -2027,16 +2045,31 @@ export const makeClaudeQueryRunner = (
       };
       // The SDK can prepend a scope wrapper to native binaries; script entries run through node.
       const binaryPath = queryOptions.pathToClaudeCodeExecutable;
-      const launch =
-        binaryPath === undefined || CLAUDE_SCRIPT_EXTENSIONS.some((ext) => binaryPath.endsWith(ext))
-          ? undefined
-          : yield* agentScope.wrap({
-              command: binaryPath,
-              args: [],
-              name: "claude",
-              threadId: input.untracked ? undefined : input.threadId,
-              env: queryOptions.env,
-            });
+      const inherited = input.untracked ? undefined : holders?.inherited.get(input.threadId);
+      const attached = input.attach === true ? inherited : undefined;
+      if (holders !== undefined && inherited !== undefined && attached === undefined) {
+        // One session must never have two CLIs.
+        const leftover = holders.attach(inherited);
+        yield* Effect.callback<void>((resume) => {
+          leftover.once("exit", () => resume(Effect.void));
+          leftover.kill("SIGKILL");
+        });
+      }
+      const native =
+        attached === undefined &&
+        binaryPath !== undefined &&
+        !CLAUDE_SCRIPT_EXTENSIONS.some((ext) => binaryPath.endsWith(ext));
+      const hold =
+        native && !input.untracked ? holders?.hold(binaryPath, queryOptions.cwd ?? ".") : undefined;
+      const launch = !native
+        ? undefined
+        : yield* agentScope.wrap({
+            command: hold?.command ?? binaryPath,
+            args: hold?.args ?? [],
+            name: "claude",
+            threadId: input.untracked ? undefined : input.threadId,
+            env: queryOptions.env,
+          });
       const options =
         launch === undefined || launch.args.length === 0
           ? queryOptions
@@ -2045,7 +2078,10 @@ export const makeClaudeQueryRunner = (
               pathToClaudeCodeExecutable: launch.command,
               executableArgs: [...launch.args, ...(queryOptions.executableArgs ?? [])],
             };
-      const unit = launch?.unit;
+      const unit = attached?.unit ?? launch?.unit;
+      if (attached?.unit !== undefined && agentScope.adopt !== undefined)
+        yield* agentScope.adopt(input.threadId, attached.unit, attached.pid);
+      const replay = attached === undefined ? undefined : yield* Deferred.make<void>();
       let startedStdio = false;
       const stopper = createScopeStopper(agentScope, unit);
       const stopScope =
@@ -2072,6 +2108,29 @@ export const makeClaudeQueryRunner = (
       const spawnProcess =
         options.spawnClaudeCodeProcess ??
         ((spawnOptions: ClaudeSpawnOptions) => {
+          if (holders !== undefined && (attached !== undefined || hold !== undefined)) {
+            const child =
+              attached !== undefined
+                ? holders.attach(attached)
+                : holders.launch({
+                    spawner,
+                    directory: hold?.directory ?? "",
+                    threadId: input.threadId,
+                    unit,
+                    command: spawnOptions.command,
+                    args: spawnOptions.args,
+                    env: spawnOptions.env,
+                    register: providerProcesses.register,
+                  });
+            spawnOptions.signal.addEventListener("abort", () => child.kill());
+            child.stderr.setEncoding("utf8").on("data", appendStderr);
+            if (unit !== undefined)
+              child.once("spawn", () => child.pid && runFork(agentScope.hold(unit, child.pid)));
+            child.once("exit", (_code, signal) => {
+              if (!child.detached) stopScope?.(signal === "SIGKILL");
+            });
+            return child;
+          }
           if (platform !== "win32") {
             // Node can report "exit" before it has read the stderr the CLI wrote.
             let stderrDone = () => {};
@@ -2249,6 +2308,7 @@ export const makeClaudeQueryRunner = (
                     },
                   }),
                   spawnClaudeCodeProcess,
+                  ...(replay && afterClaudeReplay(options, Deferred.await(replay))),
                 },
               }),
             ),
@@ -2355,10 +2415,15 @@ export const makeClaudeQueryRunner = (
       return {
         ...(stdio && { failedStdio, lostStdioRoute: stdio.lostStdioRoute }),
         retriedMcpServers: background.map(([name]) => name),
+        ...(replay && { startReplay: () => Deferred.doneUnsafe(replay, Exit.void) }),
         messages: Stream.fromAsyncIterable(
           claudeQueryMessages(queryRuntime),
           (cause) => cause,
         ).pipe(
+          (messages) =>
+            replay === undefined
+              ? messages
+              : Stream.unwrap(Effect.as(Deferred.await(replay), messages)),
           Stream.filter((message) => {
             startupFailure ??= claudeStartupFailure(message);
             return startupFailure === undefined;
@@ -17440,6 +17505,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
                         stalledMcpServers.has(startupKey(queryOptions, program, name)),
                     }),
                   ...(turnInput.resume ? { resume: true } : {}),
+                  attach: isClaudeProviderContinuationTurn(turnInput),
                   onStartupPhase: (phase) => reportStartupPhase(phase ?? openPhase),
                 })
                 .pipe(
@@ -18119,7 +18185,11 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
                 }
                 querySession.lastTurn = context;
                 // A continuation takes over the turn its process may have started.
-                if (promptUuid === null && querySession.unprovenInit !== undefined) {
+                if (
+                  promptUuid === null &&
+                  (querySession.unprovenInit !== undefined ||
+                    querySession.query.startReplay !== undefined)
+                ) {
                   context.nativeWakeStarted = true;
                 }
                 querySession.unprovenInit = undefined;
@@ -18229,6 +18299,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             yield* sdkMessageLock.withPermits(1)(
               Effect.gen(function* () {
                 yield* attachTurn;
+                querySession.query.startReplay?.();
                 const nativeThreadId = context.nativeThreadId;
                 const buffered = (yield* Ref.get(wakeBuffers)).get(nativeThreadId)?.messages ?? [];
                 const latch = (yield* Ref.get(requestedContinuations)).get(nativeThreadId);
