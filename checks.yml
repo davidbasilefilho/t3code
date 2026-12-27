@@ -63,29 +63,36 @@ jobs:
         if: ${{ !cancelled() }}
         run: xargs -a "$RUNNER_TEMP/tests" vp test run
 
-  app:
-    name: App
-    needs: checks
+  # Beside the checks, not after them. What comes out is opened here and then only renamed, never built again.
+  build:
+    name: Build and open the app
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     permissions:
       contents: write
+    outputs:
+      name: ${{ steps.name.outputs.name }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
 
+      - name: Name
+        id: name
+        run: |
+          version=$(git log -1 --format=%B | sed -n 's/^Version: //p')
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+          echo "name=$version-$(git rev-parse --short=12 HEAD)" >> "$GITHUB_OUTPUT"
+
       - name: System packages
         run: |
           sudo apt-get update -o Acquire::Languages=none
-          sudo apt-get install -y libsecret-1-dev pkg-config libgtk-3-0t64 libnss3 libasound2t64 libgbm1 imagemagick patchelf
+          sudo apt-get install -y libsecret-1-dev pkg-config libgtk-3-0t64 libnss3 libasound2t64 libgbm1 imagemagick patchelf xvfb
 
       - uses: ./.github/actions/setup-ci-deps
 
       - name: Build
         run: |
-          version=$(git log -1 --format=%B | sed -n 's/^Version: //p')
-          echo "TAG=app-$version-$(git rev-parse --short=12 HEAD)" >> "$GITHUB_ENV"
           # The public identifiers of T3 Connect, as the original ships them.
           cp .env.example .env
           # Only the AppImage runs on my PC.
@@ -94,18 +101,45 @@ jobs:
           # this option to test its updater. It must come without an update repository, which would win over it.
           env -u T3CODE_DESKTOP_UPDATE_REPOSITORY -u GITHUB_REPOSITORY T3CODE_WEB_SOURCEMAP=0 \
             node scripts/build-desktop-artifact.ts --platform linux --target AppImage --arch x64 \
-            --mock-updates --mock-update-server-port 37733 --build-version "$version" --output-dir "$RUNNER_TEMP/app"
+            --mock-updates --mock-update-server-port 37733 --build-version "$VERSION" --output-dir "$RUNNER_TEMP/app"
           ls -l "$RUNNER_TEMP/app"
+
+      # The original's own release check: the packaged app must bring an older database forward and show its thread.
+      - name: Open the built app
+        run: |
+          APPIMAGE_EXTRACT_AND_RUN=1 timeout -k 10 5m xvfb-run -a node scripts/smoke-desktop-app.ts \
+            --executable "$(echo "$RUNNER_TEMP"/app/*.AppImage)" --artifacts-dir "$RUNNER_TEMP/opened"
 
       # A draft is visible only to whoever can write here. The app carries the original's name and icon, so it is never
       # published, nor kept as an artifact of this run, which anyone could download.
       - name: Keep it in a draft release
         env:
           GH_TOKEN: ${{ github.token }}
+          NAME: ${{ steps.name.outputs.name }}
         run: |
-          gh release create "$TAG" --draft --prerelease --title "$TAG" --notes 'For my own PC. Not published.' \
+          gh release create "unchecked-$NAME" --draft --prerelease --title "unchecked-$NAME" --notes 'For my own PC. Not published.' \
             -R "$GITHUB_REPOSITORY" "$RUNNER_TEMP"/app/*.AppImage "$RUNNER_TEMP/app/nightly-linux.yml"
-          # The newest two stay: the one in use and the one before it.
-          gh api --paginate "repos/$GITHUB_REPOSITORY/releases" \
-            -q '.[] | select(.draft and (.tag_name | startswith("app-"))) | .id' |
-            sort -rn | tail -n +3 | while read -r id; do gh api -X DELETE "repos/$GITHUB_REPOSITORY/releases/$id"; done
+
+  release:
+    name: Release to my PC
+    needs: [checks, build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      NAME: ${{ needs.build.outputs.name }}
+    steps:
+      - name: Name the draft as checked
+        run: gh release edit "unchecked-$NAME" --draft --tag "app-$NAME" --title "app-$NAME" -R "$GITHUB_REPOSITORY"
+
+      - name: Remove the older ones
+        run: |
+          drafts() {
+            gh api --paginate "repos/$GITHUB_REPOSITORY/releases" \
+              -q ".[] | select(.draft and (.tag_name | startswith(\"$1-\"))) | .id" | sort -rn
+          }
+          # The newest two stay: the one in use and the one before it. What failed its checks goes.
+          { drafts app | tail -n +3; drafts unchecked; } |
+            while read -r id; do gh api -X DELETE "repos/$GITHUB_REPOSITORY/releases/$id"; done

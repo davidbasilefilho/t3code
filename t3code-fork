@@ -3,11 +3,11 @@
 #
 #   main, stable, nightly  exact copies of the original: its main, and what its latest stable and nightly were built from
 #   mine/<number>-<name>  my patches, one per branch, applied in name order
-#   patched/<channel>   the channel with my patches on top, one commit each under its author's name, without the
+#   patched/nightly     the nightly with my patches on top, one commit each under its author's name, without the
 #                       original's CI, releases and paid review bots
 #
-# patched/stable and patched/nightly are what I run. They sit on published versions because T3 Code refuses a database
-# newer than itself, so the official version with the same base can always open mine. A patch leaves a channel that holds its
+# patched/nightly is what I run. It sits on a published version because T3 Code refuses a database
+# newer than itself, so the official version with the same base can always open mine. A patch leaves once the nightly holds its
 # pull request, mine or someone else's, or the commit `solved` names. One that no longer fits is left out with a warning, and
 # the nightly waits until it fits again. t3code-fork.timer runs `news`.
 #
@@ -26,8 +26,6 @@ home=$HOME/.local/share/t3code-fork
 repo=$HOME/dev/t3code
 export GIT_TERMINAL_PROMPT=0
 g() { git -C "$repo" "$@"; }
-
-channels=(main stable nightly)
 
 # What only serves the company behind the original: its CI, releases, stores, previews and paid review bots. My branches
 # leave it out, main and nightly keep it. One of the server's tests reads the triage playbook, and my own checks use the
@@ -182,7 +180,7 @@ sync() {
     g fetch -q . refs/remotes/upstream/main:refs/heads/main
   fi
   read_my_merged || return
-  for branch in "${channels[@]}"; do compose "$branch"; done
+  compose nightly
 
   while read -r branch; do
     [[ $(g rev-parse "$branch") != "$(g rev-parse -q --verify "refs/remotes/origin/$branch" || :)" ]] || continue
