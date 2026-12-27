@@ -25,6 +25,8 @@ These hold the restart:
 - A subagent or background command the agent waits for. A dev server it left running does not.
 - A thread waiting for your approval, answer or secret. A restart would end the request and the thread would not continue by itself, so answer it or choose **Restart now**.
 
+On Linux, a working Claude thread does not hold the restart. Claude and the commands it runs go on while T3 Code restarts, and the thread shows what they did as soon as it is back, usually in a few seconds. Claude waits up to 2 minutes for T3 Code to return. A question or approval stays open too. Only a queued message and a request for a secret still hold the restart. To end Claude together with T3 Code instead, start it with `T3CODE_KEEP_AGENTS=0`.
+
 Scheduled tasks that come due during the restart, and webhooks that arrive right before it, run afterwards. A task with a fixed time is skipped if the restart takes more than ten minutes. Commands you run yourself in a T3 Code terminal do not hold the restart. If you stop the server before the update installs, start the update again.
 
 A machine still on a version without this restarts right away, and so does `t3 update` when you accept its restart. Retrying an update that did not apply in the desktop app also restarts right away, and so does **Restart** after **Check for Updates** in the desktop app's menu; its dialog says so first. A Windows app that also runs a WSL server does not wait for the WSL server's threads.
