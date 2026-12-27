@@ -43,7 +43,8 @@ it.effect("samples fast successful routine client spans like local routine spans
     const records = [
       span({ spanId: "routine-fast" }),
       span({ spanId: "routine-sampled00" }),
-      span({ spanId: "not-routine", attributes: {} }),
+      span({ spanId: "not-routine", attributes: {}, durationMs: 1 }),
+      span({ spanId: "instant", attributes: {} }),
       span({ spanId: "slow", durationMs: 25 }),
       span({ spanId: "failed", status: { code: "2", message: "boom" } }),
       span({
