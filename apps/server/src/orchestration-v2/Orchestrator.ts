@@ -9818,10 +9818,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         runWithoutStop = dispatchMode.targetRunId;
       }
     }
-    // An agent's automatic send must not overtake its own earlier message still queued
-    // (e.g. behind /compact), or the agent receives them out of send order. A message it
-    // explicitly queued as a later turn is no such barrier until it has waited too long:
-    // then no agent's auto send steers, so steady steers cannot keep the active run alive.
+    // An agent's automatic send must not overtake its own earlier message still queued (e.g.
+    // behind /compact), unless it queued that one as a later turn. Behind a turn the user queued
+    // long ago every agent waits, so steady steers cannot keep the active run alive.
     if (
       command.deliveryIntent === "auto" &&
       command.createdBy === "agent" &&
@@ -9831,46 +9830,45 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         (run) => run.status === "queued" && run.queueHeld !== true,
       );
       const now = DateTime.toEpochMillis(yield* DateTime.now);
-      const queuedRuns = pendingRuns.filter((run) => run.explicitQueue !== true);
+      const pendingMessages = yield* projectionStore
+        .getMessagesById(
+          command.threadId,
+          pendingRuns.map((run) => run.userMessageId),
+        )
+        .pipe(mapDispatchError(command));
       if (
         pendingRuns.some(
           (run) =>
+            pendingMessages.get(run.userMessageId)?.createdBy === "user" &&
             run.steerWhenReadyRunId === undefined &&
             now - DateTime.toEpochMillis(run.requestedAt) >= QUEUED_TURN_STEER_WINDOW_MS,
         )
       ) {
         dispatchMode = { type: "queue_after_active" };
-      } else if (queuedRuns.length > 0) {
-        const queuedMessages = yield* projectionStore
-          .getMessagesById(
-            command.threadId,
-            queuedRuns.map((run) => run.userMessageId),
-          )
-          .pipe(mapDispatchError(command));
-        if (
-          [...queuedMessages.values()].some((message) => {
-            if (
-              message.createdBy !== "agent" ||
-              // Automatic wakes and completions are not messages the agent sent.
-              message.notification !== undefined ||
-              message.delegatedCompletion !== undefined
-            ) {
-              return false;
-            }
-            if (command.linkedSender !== undefined) {
-              return (
-                message.linkedSender?.environmentId === command.linkedSender.environmentId &&
-                message.linkedSender.threadId === command.linkedSender.threadId
-              );
-            }
+      } else if (
+        pendingRuns.some((run) => {
+          const message = pendingMessages.get(run.userMessageId);
+          if (
+            run.explicitQueue === true ||
+            message?.createdBy !== "agent" ||
+            // Automatic wakes and completions are not messages the agent sent.
+            message.notification !== undefined ||
+            message.delegatedCompletion !== undefined
+          ) {
+            return false;
+          }
+          if (command.linkedSender !== undefined) {
             return (
-              message.linkedSender === undefined &&
-              message.senderThreadId === command.senderThreadId
+              message.linkedSender?.environmentId === command.linkedSender.environmentId &&
+              message.linkedSender.threadId === command.linkedSender.threadId
             );
-          })
-        ) {
-          dispatchMode = { type: "queue_after_active" };
-        }
+          }
+          return (
+            message.linkedSender === undefined && message.senderThreadId === command.senderThreadId
+          );
+        })
+      ) {
+        dispatchMode = { type: "queue_after_active" };
       }
     }
     // An explicit restart that Stop reached has only its start left, so it
