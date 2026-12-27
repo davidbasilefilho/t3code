@@ -42,6 +42,7 @@ import {
 } from "./updateEverything.logic";
 import {
   clearSavedUpdateEverythingResult,
+  forgetReportedUpdateResult,
   saveUpdateEverythingResult,
   setUpdateEverythingRun,
   settleUpdateRunMachine,
@@ -333,7 +334,9 @@ export function useUpdateEverything(
               localVersion: null,
             }),
         );
-        showUpdateEverythingResult(result(await Promise.all(outcome.servers)), await getMessages());
+        const finalResult = result(await Promise.all(outcome.servers));
+        forgetReportedUpdateResult();
+        showUpdateEverythingResult(finalResult, await getMessages());
       } catch (error) {
         setUpdateEverythingRun(() => null);
         throw error;

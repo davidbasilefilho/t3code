@@ -45,10 +45,13 @@ const makeHarness = Effect.fn("test.makeScheduledUpdateHarness")(function* (
   const mode = options.mode ?? "web";
   const handoffs = yield* Queue.unbounded<"handoff">();
   // Runs between the download and the restart, where a person can still send a message.
-  let duringPrepare: Effect.Effect<void> = Effect.void;
+  let duringPrepare: Effect.Effect<void, ServerSelfUpdateError> = Effect.void;
   const gate = RestartGate.make();
   const launcherGone = yield* Deferred.make<void>();
+  /** What a client's own commit ends with; it returns only on failure. */
+  const clientCommit = yield* Deferred.make<never, ServerSelfUpdateError>();
   const released: string[] = [];
+  let tokens = 0;
 
   let events = 0;
   /** Stores a run as the projection would, then publishes the event that announces it. */
@@ -107,14 +110,15 @@ const makeHarness = Effect.fn("test.makeScheduledUpdateHarness")(function* (
             yield* duringPrepare;
             yield* reportProgress("installing");
             if (mode === "desktop") {
-              return { ...input, method: "desktop-app" as const, desktopUpdateToken: "token" };
+              const desktopUpdateToken = `token-${++tokens}`;
+              return { ...input, method: "desktop-app" as const, desktopUpdateToken };
             }
             yield* options.handOff ?? Effect.void;
             yield* onHandoffAccepted();
             yield* Queue.offer(handoffs, "handoff");
             return { ...input, method: "boot-service" as const, updateId: "update-1" };
           }),
-        commitDesktopUpdate: () => Effect.die("a client committed"),
+        commitDesktopUpdate: () => Deferred.await(clientCommit),
       }),
     ),
     Effect.provideService(RestartGate.RestartGate, gate),
@@ -156,6 +160,7 @@ const makeHarness = Effect.fn("test.makeScheduledUpdateHarness")(function* (
     setRun,
     released,
     launcherGone,
+    clientCommit,
     sendMessage: gate.admit(Effect.void),
     /** Takes a slot as a scheduled task's check script does, and returns how to give it back. */
     occupyGate: Effect.gen(function* () {
@@ -163,7 +168,7 @@ const makeHarness = Effect.fn("test.makeScheduledUpdateHarness")(function* (
       yield* gate.admit(Deferred.await(done)).pipe(Effect.forkScoped({ startImmediately: true }));
       return Deferred.succeed(done, undefined);
     }),
-    onPrepare: (effect: Effect.Effect<void>) => {
+    onPrepare: (effect: typeof duringPrepare) => {
       duringPrepare = effect;
     },
   };
@@ -195,10 +200,9 @@ it.effect("restarts by itself once the running turn ends, and starts no turn mea
     yield* TestClock.adjust("1 minute");
     expect(held.pollUnsafe()).toBeUndefined();
     // Too late to call off or ask again: the restart is under way, and keeps saying so.
-    yield* service.cancel;
-    expect((yield* service.update(request).pipe(Effect.flip)).reason).toBe(
-      "This server is already restarting to update.",
-    );
+    const tooLate = "This server is already restarting to update.";
+    expect((yield* service.cancel.pipe(Effect.flip)).message).toBe(tooLate);
+    expect((yield* service.update(request).pipe(Effect.flip)).reason).toBe(tooLate);
     expect(held.pollUnsafe()).toBeUndefined();
     expect(yield* Queue.size(handoffs)).toBe(0);
     // The launcher may copy a large database first. Only its death gives the server back.
@@ -251,7 +255,7 @@ it.effect("keeps waiting when a turn starts right before the restart", () =>
   }).pipe(Effect.provide(layer)),
 );
 
-it.effect("a busy gate keeps an idle update waiting where Cancel and Restart now still work", () =>
+it.effect("a busy gate keeps an idle update waiting, where Cancel still works", () =>
   Effect.gen(function* () {
     const { service, states, handoffs, setRun, occupyGate } = yield* makeHarness();
     const release = yield* occupyGate;
@@ -268,11 +272,6 @@ it.effect("a busy gate keeps an idle update waiting where Cancel and Restart now
     expect(yield* Queue.take(states)).toBeNull();
 
     yield* ask;
-    expect((yield* service.update(request)).updateId).toBe("update-1");
-    expect(yield* Queue.take(states)).toBeNull();
-    yield* Queue.take(handoffs);
-
-    yield* ask;
     yield* setRun("thread-1", "running");
     expect(yield* Queue.take(states)).toMatchObject({ threads: 1 });
     yield* setRun("thread-1", "completed");
@@ -285,7 +284,7 @@ it.effect("a busy gate keeps an idle update waiting where Cancel and Restart now
 
 it.effect("cancel drops the waiting update, and updating without waiting restarts now", () =>
   Effect.gen(function* () {
-    const { service, states, handoffs, setRun } = yield* makeHarness();
+    const { service, states, handoffs, setRun, onPrepare, occupyGate } = yield* makeHarness();
     yield* setRun("thread-1", "running");
     yield* service.update(whenIdle);
     expect(yield* Queue.take(states)).toMatchObject({ threads: 1 });
@@ -298,9 +297,18 @@ it.effect("cancel drops the waiting update, and updating without waiting restart
     yield* setRun("thread-1", "running");
     yield* service.update(whenIdle);
     expect(yield* Queue.take(states)).toMatchObject({ threads: 1 });
+    // A request that fails leaves the update that waits.
+    onPrepare(Effect.fail(new ServerSelfUpdateError({ reason: "No network." })));
+    yield* service.update({ targetVersion: "1.2.0" }).pipe(Effect.flip);
+    expect(yield* Queue.take(states)).toBeNull();
+    expect(yield* Queue.take(states)).toMatchObject({ ...request, threads: 1 });
+
+    onPrepare(Effect.void);
+    yield* Effect.asVoid(occupyGate);
     expect((yield* service.update(request)).updateId).toBe("update-1");
     expect(yield* Queue.take(states)).toBeNull();
     yield* Queue.take(handoffs);
+    yield* service.cancel.pipe(Effect.flip);
   }).pipe(Effect.provide(layer)),
 );
 
@@ -310,17 +318,48 @@ it.effect("restarts the desktop app on the server's word, never the client's", (
       mode: "desktop",
       commit: Effect.fail(new ServerSelfUpdateError({ reason: "The installer failed." })),
     });
-    const { service, states, handoffs, setRun, sendMessage, released } = harness;
+    const { service, states, handoffs, setRun, sendMessage, released, clientCommit } = harness;
     // Nothing runs yet. A client given the token could commit after a new turn had started.
     const asked = yield* service.update(whenIdle);
     expect(asked).toEqual({ ...request, method: "desktop-app", scheduled: true });
     // The desktop app reserves a prepared update; one that waits must not block another version.
-    expect(released).toEqual(["token"]);
+    expect(released).toEqual(["token-1"]);
     expect(yield* Queue.take(states)).toMatchObject({ threads: 0 });
     yield* setRun("thread-1", "running");
     expect(yield* Queue.take(states)).toMatchObject({ threads: 1 });
     yield* TestClock.adjust("1 minute");
     expect(yield* Queue.size(handoffs)).toBe(0);
+    // Its client commits "restart now", and may disconnect first. The update waits until then.
+    const restartNow = Effect.gen(function* () {
+      const { desktopUpdateToken = "" } = yield* service.update(request);
+      expect(yield* Queue.take(states)).toBeNull();
+      expect(yield* Queue.take(states)).toMatchObject({ threads: 1 });
+      return desktopUpdateToken;
+    });
+    const cancelled = yield* restartNow;
+    yield* service.cancel;
+    expect(released).toEqual(["token-1", cancelled]);
+    expect(yield* Queue.take(states)).toBeNull();
+    yield* service.update(whenIdle);
+    expect(yield* Queue.take(states)).toMatchObject({ threads: 1 });
+    // The client whose restart was cancelled commits late, and does not disturb the newer one.
+    const token = yield* restartNow;
+    const commit = (value: string) => service.commitDesktopUpdate(value).pipe(Effect.flip);
+    expect((yield* commit(cancelled)).reason).toBe("This desktop update is no longer prepared.");
+    expect(released).not.toContain(token);
+    // From its commit on it is too late to cancel, and a client that reconnects commits it again.
+    const commits = yield* Effect.all([commit(token), commit(token)], {
+      concurrency: "unbounded",
+    }).pipe(Effect.forkScoped({ startImmediately: true }));
+    expect(yield* Queue.take(states)).toBeNull();
+    yield* service.cancel.pipe(Effect.flip);
+    // If the restart fails, the update waits again.
+    yield* Deferred.fail(clientCommit, new ServerSelfUpdateError({ reason: "Not installed." }));
+    expect((yield* Fiber.join(commits)).map(({ reason }) => reason)).toEqual([
+      "Not installed.",
+      "Not installed.",
+    ]);
+    expect(yield* Queue.take(states)).toMatchObject({ threads: 1 });
 
     yield* setRun("thread-1", "completed");
     expect(yield* Queue.take(states)).toMatchObject({ threads: 0 });
