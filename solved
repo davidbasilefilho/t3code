@@ -1,0 +1,2 @@
+# Patches the original made needless in another way than by merging their pull request: "<branch> <its commit>".
+# A channel that holds the commit goes without the patch.

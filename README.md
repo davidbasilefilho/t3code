@@ -3,8 +3,8 @@
 Keeps a personal T3 Code fork up to date with the original, and builds the version with my patches.
 
 - `main`, `stable` and `nightly` are exact copies of the original.
-- `mine/<number>-<name>` holds one patch each. `mine/<number>-pr<N>` is an open pull request of the original, under its author's name; it drops out once the original merges it.
-- `patched/<channel>` is the channel with the patches on top. A patch that conflicts is left out, and named in the commit message, in a warning of the checks, in the notes of the update and in a desktop notification that stays on screen.
+- `mine/<number>-<name>` holds one patch each. `mine/<number>-pr<N>` is an open pull request of the original, under its author's name; it drops out once the original merges it. So does a patch of mine whose own pull request was merged. One the original made needless in another way goes in `solved`, and the log of `sync` names those it already holds in part.
+- `patched/<channel>` is the channel with the patches on top. A patch that conflicts is left out, and named in the commit message, in a warning of the checks and in a desktop notification that stays on screen. No app is built until it fits again, because it would install itself without that patch.
 - `checks.yml` runs in GitHub Actions on every new `patched/nightly`: format, lint, types, translations and the tests of the changed files and the ones beside each changed file. A new nightly is built only when they pass, and then shows up as an update inside the app, which gets it from `t3code-fork-feed.service` on this PC. `t3code-fork-idle.timer` installs it by itself once no thread has worked for two minutes and no game or heavy work of another session runs. After `t3code-fork official` it stays off until the next `t3code-fork install`.
 - `pre-push` refuses a push to a pull request that carries a takeover label of the original, because the push takes it out of the maintainer's automated merge pipeline.
 

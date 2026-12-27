@@ -7,8 +7,9 @@
 #                       original's CI, releases and paid review bots
 #
 # patched/stable and patched/nightly are what I run. They sit on published versions because T3 Code refuses a database
-# newer than itself, so the official version with the same base can always open mine. A patch that no longer fits a channel is left out
-# with a warning, and one the original took in adds nothing and drops out. t3code-fork.timer runs `sync`.
+# newer than itself, so the official version with the same base can always open mine. A patch leaves a channel that holds its
+# pull request, mine or someone else's, or the commit `solved` names. One that no longer fits is left out with a warning, and
+# the nightly waits until it fits again. t3code-fork.timer runs `news`.
 #
 #   t3code-fork sync      follow the original, compose and publish the branches
 #   t3code-fork build [nightly|stable]   build the app from that channel, without touching the installed one
@@ -63,24 +64,54 @@ prune() {
   rm -f "$index"
 }
 
+# My own pull requests the original merged, one "<number> <branch>" a line.
+my_merged=
+read_my_merged() {
+  my_merged=$(gh pr list -R pingdotgg/t3code --author @me --state merged --limit 100 --json number,headRefName \
+    -q '.[] | "\(.number) \(.headRefName)"')
+}
+
+# taken <branch> <base> <channel commit>: whether the channel holds what the patch does. The original may take a pull
+# request in a changed form, which would clash with the copy I carry.
+taken() {
+  local number=${1##*-pr} candidate head commit
+  if [[ ! $number =~ ^[0-9]+$ ]]; then
+    number=
+    while read -r candidate head; do
+      ! g merge-base --is-ancestor "$1" "refs/remotes/origin/$head" 2>/dev/null || number=$candidate
+    done <<<"$my_merged"
+  fi
+  [[ -z $number || -z $(g log -1 --format=%h -F --grep="(#$number)" "$2..$3") ]] || return 0
+  commit=$(g show refs/heads/fork/sync:solved 2>/dev/null | awk -v branch="$1" '$1 == branch { print $2; exit }')
+  [[ -n $commit ]] && g merge-base --is-ancestor "$commit" "$3" 2>/dev/null
+}
+
+# added <from> <to>: how many lines the second adds.
+added() {
+  g diff --numstat "$1" "$2" | awk '{ lines += $1 } END { print lines + 0 }'
+}
+
 compose() {
-  local channel=$1 up now base branch below tree last result number in=() out=() merged=()
+  local channel=$1 up now base branch below tree last result in=() out=() merged=() partly=()
   up=$(g rev-parse "refs/heads/$channel")
   now=$up
   while read -r branch; do
     base=$(base_of "$branch")
-    # The original may take a pull request in a changed form, which would clash with the copy I carry.
-    number=${branch##*-pr}
-    if [[ $number =~ ^[0-9]+$ && -n $(g log -1 --format=%h -F --grep="(#$number)" "$base..$up") ]]; then
+    if taken "$branch" "$base" "$up"; then
       merged+=("$branch")
       continue
     fi
     # A patch made on top of another one of mine adds only its own part.
-    for below in "${in[@]}"; do
+    for below in "${in[@]}" "${merged[@]}"; do
       ! g merge-base --is-ancestor "$below" "$branch" || base=$below
     done
     if tree=$(g merge-tree --write-tree --no-messages --merge-base="$base" "$now" "$branch" 2>/dev/null); then
-      [[ $tree != "$(g rev-parse "$now^{tree}")" ]] || continue
+      if [[ $tree == "$(g rev-parse "$now^{tree}")" ]]; then
+        merged+=("$branch")
+        continue
+      fi
+      # Much of it already there means the original probably solved the same problem another way.
+      (($(added "$now" "$tree") * 3 > $(added "$base" "$branch") * 2)) || partly+=("$branch")
       now=$(commit_step "$tree" "$now" "$branch" "$base")
       in+=("$branch")
     else
@@ -106,6 +137,7 @@ compose() {
   echo "  aplicados: ${in[*]:-nenhum}" >&2
   echo "  já no original: ${merged[*]:-nenhum}" >&2
   echo "  de fora (conflito): ${out[*]:-nenhum}" >&2
+  echo "  em parte já no original (rever, e pôr em solved): ${partly[*]:-nenhum}" >&2
   printf '%s\n' "${out[@]}" >"$home/$channel-left-out"
 }
 
@@ -124,6 +156,17 @@ fetch_release() {
   echo "${tag#v}" >"$home/$1-version"
 }
 
+# Right after the PC starts, the timer comes before the network.
+online() {
+  local i
+  for ((i = 0; i < 20; i++)); do
+    ! curl -fsS -m 5 -o /dev/null https://github.com 2>/dev/null || return 0
+    sleep 15
+  done
+  echo 'Sem rede. A próxima rodada tenta de novo.' >&2
+  return 1
+}
+
 sync() {
   local branch push=() code=0
   g fetch -q --no-tags upstream '+refs/heads/main:refs/remotes/upstream/main'
@@ -136,6 +179,7 @@ sync() {
   else
     g fetch -q . refs/remotes/upstream/main:refs/heads/main
   fi
+  read_my_merged || return
   for branch in "${channels[@]}"; do compose "$branch"; done
 
   while read -r branch; do
@@ -261,11 +305,22 @@ note_installed() {
 news() {
   local file version now left checks
   note_installed
+  version=$(<"$home/nightly-version")
   file=$home/builds/$(<"$home/nightly-version")-$(g rev-parse --short=12 refs/heads/patched/nightly)/T3-Code.AppImage
   # Built but not on offer means the PC went down in between.
   [[ ! -f $file || ! -f $home/feed/nightly-linux.yml ||
     ! $file -ef $home/feed/$(sed -n 's/^path: //p' "$home/feed/nightly-linux.yml") ]] || return 0
   [[ $(<"$home/nightly-version") != "$(cat "$home/installed-version" 2>/dev/null)" ]] || return 0
+  # It installs itself once the PC is idle, and I would lose what these patches do, the careful restart among them.
+  left=$(paste -sd ' ' "$home/nightly-left-out")
+  left=${left// /, }
+  if [[ -n $left ]]; then
+    [[ $left == "$(cat "$home/left-told" 2>/dev/null)" ]] ||
+      tell "A nightly $version mudou o mesmo código que alguns dos meus patches, então não montei a minha versão dela. Falta ajustar: $left."
+    echo "$left" >"$home/left-told"
+    return 0
+  fi
+  rm -f "$home/left-told"
   # Only a version that passed its checks in GitHub Actions. While they run, the next round of the timer asks again.
   checks=$(gh run list -R davidbasilefilho/t3code --workflow patched-nightly.yml -c "$(g rev-parse refs/heads/patched/nightly)" \
     --json conclusion,url -q '.[0] | "\(.conclusion) \(.url)"' 2>/dev/null) || return 0
@@ -288,14 +343,7 @@ news() {
     return 1
   }
   official nightly >/dev/null
-  version=$(<"$home/nightly-version")
-  left=$(paste -sd ' ' "$home/nightly-left-out")
-  left=${left// /, }
-  publish "$file" "A nightly $version do original, com as minhas mudanças.${left:+ Ficaram de fora, por conflito: $left.}"
-  # The app would lose what these patches do, so a new one on the list needs a look.
-  [[ -z $left || $left == "$(cat "$home/left-told" 2>/dev/null)" ]] ||
-    tell "A nightly $version mudou o mesmo código que alguns dos meus patches, então eles ficaram de fora dela: $left."
-  echo "$left" >"$home/left-told"
+  publish "$file" "A nightly $version do original, com as minhas mudanças."
   keep_newest "$home/builds" '*' 3
   keep_newest "$home/official" '*' 2
 }
@@ -489,6 +537,7 @@ sync) sync ;;
 news)
   # The next round of the timer asks again.
   ! pc_busy || exit 0
+  online || exit 0
   code=0
   sync || code=$?
   news
