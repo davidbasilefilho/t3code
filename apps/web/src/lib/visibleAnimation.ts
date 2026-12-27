@@ -1,3 +1,5 @@
+import { isAttended, subscribeAttention } from "./attention";
+
 interface ObservedAnimation {
   element: HTMLElement | SVGElement;
   document: Document;
@@ -8,11 +10,15 @@ const animations = new Map<Element, ObservedAnimation>();
 const visibilityCounts = new Map<Document, number>();
 let observer: IntersectionObserver | null = null;
 let reducedMotion: MediaQueryList | null = null;
+let stopWatchingAttention: (() => void) | null = null;
 
 function updateAnimation(animation: ObservedAnimation) {
+  const view = animation.document.defaultView;
   const running =
     animation.intersecting &&
     animation.document.visibilityState === "visible" &&
+    view !== null &&
+    isAttended(view) &&
     !reducedMotion?.matches;
   animation.element.style.setProperty("--visible-animation-state", running ? "running" : "paused");
   animation.element.style.setProperty(
@@ -44,6 +50,7 @@ export function observeVisibleAnimation(element: HTMLElement | SVGElement | null
   if (observer === null) {
     reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
     reducedMotion.addEventListener("change", updateAnimations);
+    stopWatchingAttention = subscribeAttention(updateAnimations);
     observer = new IntersectionObserver((entries, source) => {
       if (source !== observer) return;
       for (const entry of entries) {
@@ -79,6 +86,8 @@ export function observeVisibleAnimation(element: HTMLElement | SVGElement | null
       observer = null;
       reducedMotion?.removeEventListener("change", updateAnimations);
       reducedMotion = null;
+      stopWatchingAttention?.();
+      stopWatchingAttention = null;
     }
   };
 }
