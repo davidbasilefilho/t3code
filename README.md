@@ -8,4 +8,19 @@ Keeps a personal T3 Code fork up to date with the original, and installs the ver
 - `checks.yml` runs in GitHub Actions on every new `patched/nightly`: format, lint, types, translations, the tests of the changed files and the ones beside each changed file, and the newest Claude Code working on while the server is replaced under it. Beside them the same run builds the app and opens it on an older database. When both pass, that same file is kept in a draft release of the fork, which only I can see. This PC downloads it, and it shows up as an update inside the app, which gets it from `t3code-fork-feed.service` on this PC. `t3code-fork-idle.timer` installs it by itself once no thread has worked for two minutes and no game or heavy work of another session runs. Once the installed version is one whose Claude threads go on through a restart, working threads do not hold it: it waits until the pointer has not moved for ten minutes. After `t3code-fork official` it stays off until the next `t3code-fork install`.
 - `pre-push` refuses a push to a pull request that carries a takeover label of the original, because the push takes it out of the maintainer's automated merge pipeline.
 
+## On a new system
+
+Everything is in the fork, so nothing has to be saved first. The app itself comes from a draft release only I can see, so `gh` must be signed in.
+
+```sh
+gh auth login
+git clone --filter=blob:none https://github.com/davidbasilefilho/t3code.git ~/dev/t3code
+git -C ~/dev/t3code worktree add ../t3code-fork-sync fork/sync
+~/dev/t3code-fork-sync/install.sh
+```
+
+Then install the official nightly of T3 Code as `~/.local/share/t3code/T3-Code.AppImage`, open it once and run `t3code-fork install`. `measure/` holds the tools I measure with. Threads and accounts are data, not part of the fork.
+
+## Parts
+
 `./install.sh` links `t3code-fork` into `~/.local/bin` and starts the update server and the timers (a new version every 30 minutes, never while the game runs; the idle check every minute). `t3code-fork --help` lists the commands.

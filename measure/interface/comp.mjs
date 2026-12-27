@@ -1,0 +1,7 @@
+// node comp.mjs <assets> <file.js>: bytes of a chunk by source package or file.
+import fs from "node:fs"; import path from "node:path"; import { SourceMap } from "node:module";
+const [assets, file, top = 22] = process.argv.slice(2); const src = fs.readFileSync(path.join(assets, file), "utf8"); const map = JSON.parse(fs.readFileSync(path.join(assets, file + ".map"), "utf8"));
+const B64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"; const D = Object.fromEntries([...B64].map((c, i) => [c, i])); const sizes = new Map(); let s = 0; const lines = src.split("\n");
+map.mappings.split(";").forEach((ln, li) => { let col = 0; const segs = []; for (const seg of ln.split(",")) { if (!seg) continue; const v = []; let sh = 0, x = 0; for (const c of seg) { const d = D[c]; x |= (d & 31) << sh; if (d & 32) sh += 5; else { v.push(x & 1 ? -(x >> 1) : x >> 1); x = sh = 0; } } col += v[0]; if (v.length > 1) s += v[1]; segs.push([col, v.length > 1 ? s : -1]); }
+  segs.forEach(([c, si], i) => { const end = segs[i + 1]?.[0] ?? (lines[li]?.length ?? 0); const f = si < 0 ? "?" : map.sources[si]; const m = /.*node_modules\/((?:@[^/]+\/)?[^/]+)/.exec(f); const k = m ? "nm/" + m[1] : f.replace(/^(\.\.\/)+/, "").split("/").slice(0, 6).join("/"); sizes.set(k, (sizes.get(k) ?? 0) + end - c); }); });
+console.log(file, Math.round(src.length / 1024), "KiB"); for (const [k, v] of [...sizes].sort((a, b) => b[1] - a[1]).slice(0, top)) console.log(String(Math.round(v / 1024)).padStart(6), k);

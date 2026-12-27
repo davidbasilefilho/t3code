@@ -1,0 +1,3 @@
+import fs from "node:fs"; const ev=JSON.parse(fs.readFileSync(process.argv[2])).sort((a,b)=>a.ts-b.ts); const big=ev.find(e=>e.name==="UpdateLayoutTree"&&e.args?.elementCount>1500);
+console.log("big at",big?.ts,big?.dur); 
+for(const e of ev){ if(e.ts>big.ts+big.dur) break; if(!/Invalid|StyleSheet|Sheet/i.test(e.name)||/^Layout/.test(e.name))continue; const d=e.args?.data??{}; console.log(((e.ts-big.ts)/1000).toFixed(1),e.name,d.reason??"",(d.nodeName??"").slice(0,70),(d.extraData??"").slice(0,80),d.invalidationSet??"",JSON.stringify(d.invalidatedSelectorId??"")+(d.changedAttribute??d.changedClass??d.changedPseudo??""),(d.selectors??[]).slice(0,2).map(s=>s.selector.slice(0,100)).join("|"),"@",(d.stackTrace??[]).slice(0,4).map(f=>f.functionName).join("<")); }

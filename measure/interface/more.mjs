@@ -1,0 +1,19 @@
+// EXTRA=more.mjs: settings, sidebar and file views, one interaction at a time.
+export default async ({ b, key, sleep, click, measure, shot, REP, openThread, res, med, r1 }) => {
+  const btn = (n) => `[...document.querySelectorAll("button,a,[role=button]")].find((e) => (e.getAttribute("aria-label") ?? e.textContent.trim()) === ${JSON.stringify(n)} && e.checkVisibility())`;
+  if (process.env.LABELS) { console.log(await b.evaluate(`JSON.stringify([...document.querySelectorAll("button,a,[role=button]")].filter((e) => e.checkVisibility()).map((e) => (e.getAttribute("aria-label") ?? e.textContent.trim()).slice(0, 40)))`)); }
+  const tryIt = async (name, fn) => { try { await fn(); } catch (e) { console.log(name, "FAILED", String(e).slice(0, 150)); } };
+  const n = Math.min(REP, 4);
+  await tryIt("settings", async () => { await click(btn("Settings")); await sleep(1500); await key("Escape"); await sleep(1000); const lat = []; 
+    await measure("setOpen", async () => { for (let i = 0; i < n; i++) { await click(btn("Settings")); await sleep(900); if (!i) await shot("settings"); await key("Escape"); await sleep(700); } }, n); });
+  await tryIt("sidebar toggle", async () => { const l = await b.evaluate(`[...document.querySelectorAll("button")].map((e) => e.getAttribute("aria-label")).find((x) => /sidebar/i.test(x ?? ""))`); await measure("sideToggle", async () => { for (let i = 0; i < n * 2; i++) { await key("b", 2); await sleep(500); } }, n * 2); });
+  await tryIt("sidebar scroll", async () => { const p = await b.evaluate(`(() => { const r = document.querySelector("[data-sidebar-row]").getBoundingClientRect(); return { x: r.x + 60, y: 400 }; })()`); await measure("sideScroll", async () => { for (let i = 0; i < 40; i++) { await b.page.send("Input.dispatchMouseEvent", { type: "mouseWheel", ...p, deltaX: 0, deltaY: i < 20 ? 60 : -60 }); await sleep(30); } await sleep(300); }, 40); });
+  await tryIt("sidebar hover", async () => { await measure("sideHover", async () => { for (let i = 0; i < 40; i++) { await b.page.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: 80, y: 130 + (i % 20) * 30 }); await sleep(40); } }, 40); });
+  await tryIt("chat scroll", async () => { await measure("chatScroll", async () => { for (let i = 0; i < 60; i++) { await b.page.send("Input.dispatchMouseEvent", { type: "mouseWheel", x: 800, y: 400, deltaX: 0, deltaY: i < 30 ? -300 : 300 }); await sleep(30); } await sleep(300); }, 60); });
+  await tryIt("panel", async () => { const toggle = `[...document.querySelectorAll("button")].filter((e) => e.checkVisibility() && e.getBoundingClientRect().x > innerWidth - 60 && e.getBoundingClientRect().y < 60).at(-1)`; await click(toggle); await sleep(1500); await shot("panel"); if (process.env.LABELS) console.log(await b.evaluate(`JSON.stringify([...document.querySelectorAll("button,a,[role=button]")].filter((e) => e.checkVisibility() && e.getBoundingClientRect().x > 700).map((e) => (e.getAttribute("aria-label") ?? e.textContent.trim()).slice(0, 40)))`));
+    await measure("panelToggle", async () => { for (let i = 0; i < n; i++) { await click(toggle); await sleep(600); await click(toggle); await sleep(600); } }, n * 2);
+    await click(btn("FilesF")); await sleep(2500); await shot("files");
+    const file = (k) => `[...document.querySelectorAll('[role="treeitem"],[data-file-tree-row],button')].find((e) => e.textContent.trim().startsWith("module${k}.ts") && e.checkVisibility())`;
+    if (await b.evaluate(`!(${file(1)})`)) { await click(`[...document.querySelectorAll('[role="treeitem"],button')].find((e) => e.textContent.trim() === "src" && e.checkVisibility())`); await sleep(700); } await shot("files2");
+    await click(file(1)); await sleep(1500); await shot("file"); await measure("openFile", async () => { for (let i = 0; i < n; i++) { await click(file([0, 10, 11, 2][i])); await sleep(900); } }, n); });
+};

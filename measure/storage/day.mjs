@@ -1,0 +1,6 @@
+import {DatabaseSync} from 'node:sqlite'; const db=new DatabaseSync(process.argv[2],{readOnly:true});
+const max=db.prepare("select max(occurred_at) m from orchestration_events").get().m; const from=new Date(Date.parse(max)-21*3600e3).toISOString();
+const r=db.prepare("select min(sequence) a,max(sequence) b,count(*) n,sum(length(cast(payload_json as blob))) p,sum(length(metadata_json)) m from orchestration_events where occurred_at>=?").get(from); console.log('window',JSON.stringify(r));
+const o=new Map(); const F=new Map();
+for(const e of db.prepare("select event_type t,payload_json p from orchestration_events where occurred_at>=?").iterate(from)){ const p=JSON.parse(e.p); const k=e.t+(e.t.startsWith('turn-item')?' '+p.type+' '+p.status:e.t==='node.updated'?' '+p.kind:''); const g=o.get(k)??{n:0,b:0,f:{}}; g.n++; const len=Buffer.byteLength(e.p); g.b+=len; for(const [f,v] of Object.entries(p)) g.f[f]=(g.f[f]??0)+Buffer.byteLength(JSON.stringify(v)??'')+f.length+4; o.set(k,g);}
+for(const [k,g] of [...o].sort((a,b)=>b[1].b-a[1].b).slice(0,24)) console.log((g.b/1e6).toFixed(2).padStart(6),String(g.n).padStart(6),k,'|',Object.entries(g.f).sort((a,b)=>b[1]-a[1]).slice(0,5).map(([f,v])=>f+' '+(v/1e6).toFixed(2)).join(', '));

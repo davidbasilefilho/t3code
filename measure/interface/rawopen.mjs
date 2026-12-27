@@ -1,0 +1,15 @@
+// node rawopen.mjs <checkout> <rounds>: opens the long thread again and again, with Error.stackTraceLimit as is, 0, and with the Runtime domain on.
+import fs from "node:fs"; import path from "node:path"; import { execFileSync } from "node:child_process";
+import { HERE, SEED, startServer, sleep, playwright } from "./lib.mjs"; import { launch } from "./raw.mjs";
+const [checkout, rounds = 6] = process.argv.slice(2); const exe = fs.globSync(process.env.HOME + "/.cache/ms-playwright/chromium_headless_shell-*/*/chrome-headless-shell")[0];
+const { environmentId, ids } = JSON.parse(fs.readFileSync(path.join(SEED, "ids.json"), "utf8")); const home = fs.mkdtempSync(path.join(HERE, "run-")); execFileSync("cp", ["-a", "--reflink=auto", path.join(SEED, "base"), path.join(home, "base")]);
+const s = await startServer(checkout, home); let b;
+try {
+  const pair = /https?:\/\/\S+\/pair#token=\S+/.exec(await s.cli(["pair", "--label", "bench"]))[0]; b = await launch(exe, path.join(home, "chrome")); await b.goto(pair); await b.until(`!!document.querySelector("[data-sidebar-row]")`);
+  const watch = `(() => { const l = window.__l = {}; new MutationObserver(() => { if (!l.shell && document.querySelector("[data-sidebar-row]")) l.shell = performance.now(); if (!l.ready && document.querySelector("[data-timeline-row-id]")) l.ready = performance.now(); }).observe(document, { childList: true, subtree: true }); })();`; const out = {}; await b.page.send("Performance.enable");
+  const modes = { plain: "", noStack: "Error.stackTraceLimit = 0;", runtimeOn: "" };
+  for (let i = 0; i <= rounds; i++) for (const [m, pre] of Object.entries(modes)) { await b.goto("about:blank"); await sleep(150); if (m === "runtimeOn") await b.page.send("Runtime.enable"); const { identifier } = await b.page.send("Page.addScriptToEvaluateOnNewDocument", { source: pre + watch }); const m0 = Object.fromEntries((await b.page.send("Performance.getMetrics")).metrics.map((x) => [x.name, x.value]));
+    await b.goto(`${s.origin}/${environmentId}/${ids.l1}`); await b.until("!!window.__l?.ready"); await sleep(1000); const m1 = Object.fromEntries((await b.page.send("Performance.getMetrics")).metrics.map((x) => [x.name, x.value])); const r = await b.evaluate("({ shell: Math.round(__l.shell), ready: Math.round(__l.ready) })"); r.script = Math.round((m1.ScriptDuration - (m1.ScriptDuration >= m0.ScriptDuration ? m0.ScriptDuration : 0)) * 1000); r.task = Math.round((m1.TaskDuration - (m1.TaskDuration >= m0.TaskDuration ? m0.TaskDuration : 0)) * 1000);
+    await b.page.send("Page.removeScriptToEvaluateOnNewDocument", { identifier }); if (m === "runtimeOn") await b.page.send("Runtime.disable"); if (i) for (const k in r) ((out[m] ??= {})[k] ??= []).push(r[k]); }
+  for (const [m, o] of Object.entries(out)) console.log(m.padEnd(10), Object.entries(o).map(([k, v]) => `${k} ${[...v].sort((a, c) => a - c)[Math.floor(v.length / 2)]} [${v.join(" ")}]`).join("  "));
+} finally { await b?.close(); await s.stop(); fs.rmSync(home, { recursive: true, force: true }); }

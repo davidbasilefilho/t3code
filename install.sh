@@ -5,6 +5,12 @@ here=$(dirname "$(readlink -f "$0")")
 units=${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user
 mkdir -p "$HOME/.local/bin" "$units"
 ln -sfn "$here/t3code-fork" "$HOME/.local/bin/t3code-fork"
+# A fresh clone: the original as a second remote, and each patch as a branch of its own.
+git -C "$here" remote get-url upstream >/dev/null 2>&1 || git -C "$here" remote add upstream https://github.com/pingdotgg/t3code.git
+git -C "$here" for-each-ref --format='%(refname:lstrip=3)' refs/remotes/origin/mine refs/remotes/origin/{stable,nightly} refs/remotes/origin/patched/nightly |
+  while read -r branch; do
+    git -C "$here" show-ref -q --verify "refs/heads/$branch" || git -C "$here" branch -q "$branch" "origin/$branch"
+  done
 install -m 0644 "$here"/t3code-fork{,-idle}.{service,timer} "$here/t3code-fork-feed.service" "$units/"
 systemctl --user daemon-reload
 mkdir -p "$HOME/.local/share/t3code-fork/feed"

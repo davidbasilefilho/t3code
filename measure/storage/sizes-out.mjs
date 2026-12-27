@@ -1,0 +1,3 @@
+// sizes-out.mjs <db...>: payload of the agent events stored in a replayed database
+import {DatabaseSync} from 'node:sqlite';
+for(const f of process.argv.slice(2)){ const db=new DatabaseSync(f,{readOnly:true}); const r=db.prepare("select count(*) n,sum(length(payload_json)) b,sum(length(metadata_json)) m from orchestration_events").get(); const i=db.prepare("select count(*) n,sum(length(payload_json)) b from orchestration_v2_projection_turn_items").get(); const c=db.prepare('pragma integrity_check').get(); console.log(f.split('/').pop(),'events',r.n,'payload MiB',(r.b/1048576).toFixed(2),'metadata MiB',(r.m/1048576).toFixed(2),'items',i.n,(i.b/1048576).toFixed(2),JSON.stringify(c)); }

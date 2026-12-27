@@ -1,0 +1,5 @@
+#!/bin/bash
+# tests.sh <checkout>: the tests that store or read events, then the project's check on the changed files
+. ~/.local/share/t3code-fork/env.sh; cd $1; export PATH=$PWD/node_modules/.bin:$PATH; O=apps/server/src/orchestration-v2
+timeout -k 10 400 vp test run $O/{ProjectionStore,ProviderEventIngestor,ProjectionRecovery,ProjectionControlReads,ProjectionMaintenance,EventSink,WireProjection,ThreadLiveEventCoalescer,ThreadManagementService,runtimeLayer,boundedSnapshotTransport,ProviderSessionManager,ProviderContinuationService,RemoteDelegatedTask,ThreadLaunchService,NativeChildWorkQuery,CommandOutputHub,Orchestrator.control-reads}.test.ts $O/legacy apps/server/src/{ws,guest/GuestShareService,guest/http,mcp/OrchestratorMcpService,serverRuntimeStartup,storageCleanup}.test.ts apps/server/src/persistence packages/shared/src/nodeSqliteClient.test.ts
+echo "tests exit $?"; timeout -k 10 500 vp run check $(git diff --name-only) $(git ls-files --others --exclude-standard); echo "check exit $?"

@@ -1,0 +1,4 @@
+import fs from "node:fs"
+const L=process.env.HOME+"/.t3/userdata/logs/server.trace.ndjson",g={};let lo=1e18,hi=0
+for(const f of [L+".1",L]) for(const l of fs.readFileSync(f,"utf8").split("\n")){try{const s=JSON.parse(l);const t=+s.startTimeUnixNano/1e6;if(t<Date.parse("2026-12-25T18:25:36Z"))continue;lo=Math.min(lo,t);hi=Math.max(hi,t);const a=s.attributes||{};const h=a["server.address"]||a["http.request.header.host"]||(a["url.full"]||"").split("/")[2];if(s.kind!=="client"||!h||/127\.0|localhost/.test(h))continue;const k=h+" "+s.name.replace(/[0-9a-f-]{20,}/g,"*").slice(0,60);const o=g[k]??=[];o.push(s.durationMs)}catch{}}
+console.log("s",(hi-lo)/1000);for(const[k,v]of Object.entries(g).sort((a,b)=>b[1].length-a[1].length).slice(0,20)){v.sort((a,b)=>a-b);console.log(k,v.length,"median",Math.round(v[v.length>>1]),"sum",Math.round(v.reduce((a,b)=>a+b)))}
