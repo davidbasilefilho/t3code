@@ -245,6 +245,12 @@ build() {
   cp .env.example .env
   # The original keeps its app able to run on older systems. Mine only runs here, so this system's libc is the limit.
   sed -i "s/^const GLIBC_BUILD_CEILING = .*/const GLIBC_BUILD_CEILING = \"$(getconf GNU_LIBC_VERSION | cut -d' ' -f2)\";/" scripts/linux-glibc.ts
+  # Only the AppImage runs here. The .deb would write 228 MB more.
+  sed -i 's/target: target === "AppImage" ? \[target, "deb"\] : \[target\]/target: [target]/' scripts/build-desktop-artifact.ts
+  # A clone copies every small file whole. Links to pnpm's own copy take no space.
+  export npm_config_package_import_method=hardlink pnpm_config_package_import_method=hardlink
+  # The package leaves the source maps out, and the web app's take 250 MB on the way.
+  export T3CODE_WEB_SOURCEMAP=0
   pnpm install --frozen-lockfile >&2
   # The app looks for updates only in t3code-fork-feed.service, so it never replaces itself with the official build. The
   # original has this option to test its updater. It must come without an update repository, which would win over it.
@@ -253,7 +259,6 @@ build() {
     --mock-updates --mock-update-server-port 37733 \
     --build-version "$version" --output-dir "$out.tmp" >&2
   mv "$out.tmp"/*.AppImage "$out.tmp/T3-Code.AppImage"
-  rm -f "$out.tmp"/*.deb
   rm -rf "$out"
   mv "$out.tmp" "$out"
   rm -rf "$TMPDIR"
@@ -288,7 +293,10 @@ save_data() {
   mkdir -p "$saved"
   chmod 700 "$home/backups"
   cp --reflink=auto "$app" "$saved/T3-Code.AppImage"
-  sqlite3 "file:$data/statev2.sqlite?mode=ro" ".timeout 10000" ".backup '$saved/statev2.sqlite'"
+  # Shared blocks take no space and no writes. The open read keeps the log from starting over, so what the first copy
+  # missed of a checkpoint is still in the second.
+  sqlite3 "file:$data/statev2.sqlite?mode=ro" ".timeout 10000" 'BEGIN' 'SELECT count(*) FROM sqlite_schema' \
+    ".shell cp --reflink=auto '$data/statev2.sqlite' '$data/statev2.sqlite-wal' '$saved/'" >/dev/null
   keep_newest "$home/backups" 'offer-*' 2
 }
 
@@ -342,10 +350,10 @@ news() {
     tell 'Saiu uma nightly nova, mas não consegui montar a minha versão dela.'
     return 1
   }
-  official nightly >/dev/null
   publish "$file" "A nightly $version do original, com as minhas mudanças."
   keep_newest "$home/builds" '*' 3
-  keep_newest "$home/official" '*' 2
+  # What is left of the build is made again by the next one.
+  rm -rf "$home"/build/apps/{web,server}/dist "$home/build/apps/desktop/dist-electron"
 }
 
 app=$HOME/.local/share/t3code/T3-Code.AppImage
