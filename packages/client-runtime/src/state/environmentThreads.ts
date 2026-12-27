@@ -409,6 +409,7 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
   const cache = yield* Persistence.EnvironmentCacheStore;
   const snapshotLoader = yield* ThreadSnapshotLoader.ThreadSnapshotLoader;
   const historyGap = yield* ClientCapabilities.TimelineHistoryGaps;
+  const pace = yield* ClientCapabilities.UnattendedPace;
   const historyController = yield* Effect.serviceOption(
     ThreadHistoryController.ThreadHistoryController,
   );
@@ -1984,6 +1985,7 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
               defectRetries = 0;
             }),
           ),
+          Effect.andThen(pace.betweenUpdates),
         ),
       ),
       // A defect while applying items ends the stream; resubscribe for a fresh snapshot.
