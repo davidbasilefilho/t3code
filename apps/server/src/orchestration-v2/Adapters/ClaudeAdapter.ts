@@ -2413,9 +2413,9 @@ export const makeClaudeQueryRunner = (
       const failedStdio = () =>
         Array.from(routes?.values() ?? []).flatMap((route) => (route.failed() ? [route.name] : []));
       return {
+        ...(replay && { startReplay: () => Deferred.doneUnsafe(replay, Exit.void) }),
         ...(stdio && { failedStdio, lostStdioRoute: stdio.lostStdioRoute }),
         retriedMcpServers: background.map(([name]) => name),
-        ...(replay && { startReplay: () => Deferred.doneUnsafe(replay, Exit.void) }),
         messages: Stream.fromAsyncIterable(
           claudeQueryMessages(queryRuntime),
           (cause) => cause,
