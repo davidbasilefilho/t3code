@@ -1,0 +1,111 @@
+# Checks and builds the version I run, the original's nightly with my patches on top, each time t3code-fork publishes a new one.
+# It lives in fork/sync and is only added to patched/nightly: main stays equal to the original, and no pull request carries it.
+name: Patched nightly
+
+on:
+  push:
+    branches: [patched/nightly]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: patched-nightly
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    name: Checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      - name: Patches that no longer fit
+        run: |
+          message=$(git log -1 --format=%B)
+          printf '%s\n' "$message" >> "$GITHUB_STEP_SUMMARY"
+          left=$(sed -n 's/^Left out by a conflict: //p' <<< "$message")
+          if [[ -n $left && $left != none ]]; then echo "::warning title=Left out by a conflict::$left"; fi
+
+      - name: Changed files
+        run: |
+          upstream=$(git log -1 --format=%B | sed -n 's/^Upstream: //p')
+          git fetch -q --depth=1 origin "$upstream"
+          # Some tests read the original's workflows, which the patched branch leaves out.
+          git checkout -q "$upstream" -- .github/workflows
+          git diff --name-only --diff-filter=d "$upstream" HEAD -- '*.ts' '*.tsx' ':!.github' > "$RUNNER_TEMP/changed"
+          # The changed tests, and the ones beside each changed file: a new nightly can break a patch that touches no test.
+          while read -r file; do
+            stem=${file%.ts*}
+            stem=${stem%.test}
+            stem=${stem%.browser}
+            git ls-files -- "$stem.test.ts" "$stem.test.tsx" "$stem.browser.test.tsx"
+          done < "$RUNNER_TEMP/changed" | sort -u > "$RUNNER_TEMP/tests"
+          wc -l "$RUNNER_TEMP/changed" "$RUNNER_TEMP/tests"
+
+      - uses: ./.github/actions/setup-ci-deps
+
+      - name: Format, lint and types
+        run: xargs -a "$RUNNER_TEMP/changed" vp run check
+
+      - name: Translations
+        if: ${{ !cancelled() }}
+        run: vp run i18n:check
+
+      - name: Browser for the interface tests
+        if: ${{ !cancelled() }}
+        run: node apps/web/node_modules/playwright/cli.js install --with-deps --only-shell chromium
+
+      - name: Tests of the files the patches change
+        if: ${{ !cancelled() }}
+        run: xargs -a "$RUNNER_TEMP/tests" vp test run
+
+  app:
+    name: App
+    needs: checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      - name: System packages
+        run: |
+          sudo apt-get update -o Acquire::Languages=none
+          sudo apt-get install -y libsecret-1-dev pkg-config libgtk-3-0t64 libnss3 libasound2t64 libgbm1 imagemagick patchelf
+
+      - uses: ./.github/actions/setup-ci-deps
+
+      - name: Build
+        run: |
+          version=$(git log -1 --format=%B | sed -n 's/^Version: //p')
+          echo "TAG=app-$version-$(git rev-parse --short=12 HEAD)" >> "$GITHUB_ENV"
+          # The public identifiers of T3 Connect, as the original ships them.
+          cp .env.example .env
+          # Only the AppImage runs on my PC.
+          sed -i 's/target: target === "AppImage" ? \[target, "deb"\] : \[target\]/target: [target]/' scripts/build-desktop-artifact.ts
+          # The app looks for updates only on my PC, so it never replaces itself with the official build. The original has
+          # this option to test its updater. It must come without an update repository, which would win over it.
+          env -u T3CODE_DESKTOP_UPDATE_REPOSITORY -u GITHUB_REPOSITORY T3CODE_WEB_SOURCEMAP=0 \
+            node scripts/build-desktop-artifact.ts --platform linux --target AppImage --arch x64 \
+            --mock-updates --mock-update-server-port 37733 --build-version "$version" --output-dir "$RUNNER_TEMP/app"
+          ls -l "$RUNNER_TEMP/app"
+
+      # A draft is visible only to whoever can write here. The app carries the original's name and icon, so it is never
+      # published, nor kept as an artifact of this run, which anyone could download.
+      - name: Keep it in a draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$TAG" --draft --prerelease --title "$TAG" --notes 'For my own PC. Not published.' \
+            -R "$GITHUB_REPOSITORY" "$RUNNER_TEMP"/app/*.AppImage "$RUNNER_TEMP/app/nightly-linux.yml"
+          # The newest two stay: the one in use and the one before it.
+          gh api --paginate "repos/$GITHUB_REPOSITORY/releases" \
+            -q '.[] | select(.draft and (.tag_name | startswith("app-"))) | .id' |
+            sort -rn | tail -n +3 | while read -r id; do gh api -X DELETE "repos/$GITHUB_REPOSITORY/releases/$id"; done
