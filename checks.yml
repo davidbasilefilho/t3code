@@ -107,8 +107,12 @@ jobs:
       # The original's own release check: the packaged app must bring an older database forward and show its thread.
       - name: Open the built app
         run: |
-          APPIMAGE_EXTRACT_AND_RUN=1 timeout -k 10 5m xvfb-run -a node scripts/smoke-desktop-app.ts \
-            --executable "$(echo "$RUNNER_TEMP"/app/*.AppImage)" --artifacts-dir "$RUNNER_TEMP/opened"
+          # Unpacked first, because the check ends the program it started, and an AppImage started whole leaves the app open.
+          appimage=$(echo "$RUNNER_TEMP"/app/*.AppImage)
+          chmod +x "$appimage"
+          (cd "$RUNNER_TEMP" && "$appimage" --appimage-extract > /dev/null)
+          timeout -k 10 5m xvfb-run -a node scripts/smoke-desktop-app.ts \
+            --executable "$RUNNER_TEMP/squashfs-root/t3code" --artifacts-dir "$RUNNER_TEMP/opened"
 
       # A draft is visible only to whoever can write here. The app carries the original's name and icon, so it is never
       # published, nor kept as an artifact of this run, which anyone could download.
