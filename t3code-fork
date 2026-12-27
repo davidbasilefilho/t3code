@@ -209,9 +209,11 @@ queue() {
   bun --no-env-file --config="$plugin/scripts/empty-bunfig.toml" "$plugin/scripts/holyagent-cli.js" lease "$@"
 }
 
+gaming() { pgrep -f 'versions/.*/pengvin [t]itle' >/dev/null; }
+
 # Whether a game or the heavy work of another session needs the PC now.
 pc_busy() {
-  ! pgrep -f 'versions/.*/pengvin [t]itle' >/dev/null || return 0
+  ! gaming || return 0
   [[ $(queue status) == *'running['* ]]
 }
 
@@ -346,9 +348,10 @@ news() {
   esac
   now=$(date +%s)
   ((now - $(stat -c %Y "$home/last-news" 2>/dev/null || echo 0) >= 3 * 3600)) || return 0
-  ! pc_busy || return 0
+  # The heavy work of other sessions does not put it off: with several at work there is always some, and the queue takes turns.
+  ! gaming || return 0
   touch "$home/last-news"
-  T3CODE_FORK_LOCKED=1 queue run -- "$HOME/.local/bin/t3code-fork" build nightly && [[ -f $file ]] || {
+  T3CODE_FORK_LOCKED=1 queue run ${T3CODE_FORK_FIRST:+--first} -- "$HOME/.local/bin/t3code-fork" build nightly && [[ -f $file ]] || {
     tell 'Saiu uma nightly nova, mas não consegui montar a minha versão dela.'
     return 1
   }
@@ -548,7 +551,7 @@ case ${1:-sync} in
 sync) sync ;;
 news)
   # The next round of the timer asks again.
-  ! pc_busy || exit 0
+  ! gaming || exit 0
   online || exit 0
   code=0
   sync || code=$?
