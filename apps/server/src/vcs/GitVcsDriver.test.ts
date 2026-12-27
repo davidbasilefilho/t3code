@@ -2643,6 +2643,40 @@ it.effect("restores and deletes checkpoints inside populated submodules", () =>
   }).pipe(Effect.scoped, Effect.provide(layerGitContract)),
 );
 
+// Only Linux and similar hosts pack; Windows cannot flush the read-only handles they publish with.
+it.effect.skipIf(HostProcess.Platform.defaultValue() !== "linux")(
+  "a capture of many new files stores a complete checkpoint",
+  () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const driver = yield* GitVcsDriver.makeVcsDriverShape();
+      const cwd = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-checkpoint-many-" });
+      const { git, checkpointRef } = yield* makeCheckpointFixture(driver, cwd);
+      yield* Effect.forEach(Array.from({ length: 100 }).keys(), (index) =>
+        fileSystem.writeFileString(path.join(cwd, `new-${index}.txt`), `new file ${index}\n`),
+      );
+      const crypto = yield* SecureRandom.SecureRandom;
+      yield* fileSystem.writeFile(
+        path.join(cwd, "large.bin"),
+        yield* crypto.randomBytes(64 * 1024),
+      );
+      yield* driver.checkpoints.captureCheckpoint({ cwd, checkpointRef });
+
+      // Small objects are published as one pack and the large one loose; none may be missing.
+      yield* git(["fsck", "--connectivity-only", "--no-dangling", checkpointRef]);
+      const packs = yield* fileSystem.readDirectory(path.join(cwd, ".git/objects/pack"));
+      assert.lengthOf(
+        packs.filter((name) => name.endsWith(".pack")),
+        1,
+      );
+      const large = (yield* git(["rev-parse", `${checkpointRef}:large.bin`])).stdout.trim();
+      assert.isTrue(
+        yield* fileSystem.exists(path.join(cwd, ".git/objects", large.slice(0, 2), large.slice(2))),
+      );
+    }).pipe(Effect.scoped, Effect.provide(layerGitContract)),
+);
+
 it.effect("copies a checkpoint under another name without making a commit", () =>
   Effect.gen(function* () {
     const fileSystem = yield* FileSystem.FileSystem;
