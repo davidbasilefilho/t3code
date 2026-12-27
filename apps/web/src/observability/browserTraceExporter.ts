@@ -2,7 +2,7 @@ import type { ServerObservability } from "@t3tools/contracts/server";
 import {
   keepRoutineSample,
   ROUTINE_ATTRIBUTE,
-  SLOW_ROUTINE_SPAN_NANOS,
+  sampledBelowNanos,
 } from "@t3tools/shared/routineSpan";
 import * as Clock from "effect/Clock";
 import * as Duration from "effect/Duration";
@@ -265,8 +265,8 @@ export const makeBrowserTraceExporter = Effect.fnUntraced(function* (options: {
           const expendable =
             Exit.isSuccess(exit) &&
             !hasEvents &&
-            endTime - input.startTime < SLOW_ROUTINE_SPAN_NANOS &&
-            span.attributes.get(ROUTINE_ATTRIBUTE) === true &&
+            endTime - input.startTime <
+              sampledBelowNanos(span.attributes.get(ROUTINE_ATTRIBUTE) === true) &&
             !keepRoutineSample(span.spanId);
           if (expendable && policy?.sampleRoutineSpans) return;
           if (important.length + routine.length >= MAX_PENDING) {
