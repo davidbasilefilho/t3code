@@ -408,8 +408,8 @@ hold_work() {
   }
 }
 
-# resume <what happened>: wakes the thread that asked for the swap, which then tells the others to go on. The id comes from
-# $home/resume-thread, written before the swap and used once.
+# resume <what happened>: tells the thread that asked for the swap that it failed. After one that worked T3 Code continues the
+# thread by itself. The id comes from $home/resume-thread, written before the swap and used once.
 resume() {
   local thread exe i
   thread=$(cat "$home/resume-thread" 2>/dev/null) && [[ -n $thread ]] || return 0
@@ -447,7 +447,7 @@ swap() {
     rm -f "$home/failed-install"
     echo "O T3 Code abriu com $1. Cópia do anterior em $saved."
     notify-send 'T3 Code' 'Abriu com a versão nova.' || :
-    resume "A troca terminou e o T3 Code abriu com a versão nova ($version). Confira, e mande as sessões avisadas continuarem de onde pararam."
+    rm -f "$home/resume-thread"
     return
   fi
   echo "A versão nova não abriu. Voltando para a anterior." >&2
