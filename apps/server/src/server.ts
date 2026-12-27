@@ -151,6 +151,7 @@ import * as GitManager from "./git/GitManager.ts";
 import * as EnvironmentTheme from "./environmentTheme.ts";
 import * as HomeWidgets from "./homeWidgets.ts";
 import * as Keybindings from "./keybindings.ts";
+import * as AgentHolder from "./process/agentHolder.ts";
 import * as ServerRuntimeStartup from "./serverRuntimeStartup.ts";
 import * as ServerOwnership from "./serverOwnership.ts";
 import * as AgentAwarenessRelay from "./relay/AgentAwarenessRelay.ts";
@@ -1525,7 +1526,18 @@ export const layerApplication = Layer.unwrap(
       HeapSnapshot.layer,
     );
 
-    return layerServerApplication.pipe(
+    // Built last, so it runs first: the agents that stay hear about their open calls while the
+    // connections can still answer them.
+    const layerLeaveAgents = Layer.effectDiscard(
+      Effect.flatMap(AgentHolder.AgentHolders, (holders) =>
+        holders === undefined
+          ? Effect.void
+          : Effect.addFinalizer(() => Effect.andThen(holders.detach, Effect.sleep("50 millis"))),
+      ),
+    );
+
+    return layerLeaveAgents.pipe(
+      Layer.provideMerge(layerServerApplication),
       Layer.provide(CloudLink.layer.pipe(Layer.provideMerge(ConnectReachability.layer))),
       Layer.provideMerge(layerRuntimeServices),
       // Serve and session recovery can shut down together while the HTTP listener still owns its port.
