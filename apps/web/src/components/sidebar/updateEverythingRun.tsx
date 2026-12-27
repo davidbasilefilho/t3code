@@ -283,6 +283,16 @@ export function saveUpdateEverythingResult(result: UpdateEverythingResult): void
   } catch {}
 }
 
+export function saveLocalUpdateResult(localVersion: string): void {
+  saveUpdateEverythingResult({
+    localVersion,
+    updatedServers: 0,
+    updatedProviders: 0,
+    failures: [],
+    restarting: [],
+  });
+}
+
 export function clearSavedUpdateEverythingResult(): void {
   try {
     window.localStorage.removeItem(SAVED_RESULT_KEY);
@@ -303,6 +313,12 @@ function takeSavedUpdateEverythingResult(): typeof SavedResult.Type | null {
   } catch {
     return null;
   }
+}
+
+/** This window reports the other machines, so the one after a waiting restart reports only this app. */
+export function forgetReportedUpdateResult(): void {
+  const localVersion = takeSavedUpdateEverythingResult()?.localVersion;
+  if (localVersion) saveLocalUpdateResult(localVersion);
 }
 
 function formatUpdateEverythingToastDescription(text: string) {
