@@ -9293,8 +9293,6 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       const source = projection.runs.find((run) => run.id === command.restartContinuationOfRunId);
       const now = yield* DateTime.now;
       const held = holders?.inherited.has(command.threadId) === true;
-      const blocked = (reason: ReturnType<typeof restartContinuationBlockReason>) =>
-        reason !== undefined && !(held && reason === "runtime-request");
       if (
         !source ||
         !(
@@ -9310,22 +9308,21 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             !cancelledBeforeStart(run) &&
             runRanAfter(run, source),
         ) ||
-        blocked(
-          restartContinuationBlockReason(
-            {
-              ...projection,
-              // readCommandProjection omits secret_request items, so read this source run's directly.
-              turnItems: (yield* projectionStore
-                .getThreadRecords(command.threadId, ["turnItems"], {
-                  turnItemTypes: ["secret_request"],
-                  turnItemRunId: source.id,
-                })
-                .pipe(mapDispatchError(command))).turnItems,
-            },
-            source,
-            now,
-            isRestartNoteSource(source, projection.providerTurns),
-          ),
+        restartContinuationBlockReason(
+          {
+            ...projection,
+            // readCommandProjection omits secret_request items, so read this source run's directly.
+            turnItems: (yield* projectionStore
+              .getThreadRecords(command.threadId, ["turnItems"], {
+                turnItemTypes: ["secret_request"],
+                turnItemRunId: source.id,
+              })
+              .pipe(mapDispatchError(command))).turnItems,
+          },
+          source,
+          now,
+          isRestartNoteSource(source, projection.providerTurns),
+          held,
         ) ||
         (yield* stopReachedRun(command, command.threadId, source.id)) ||
         (yield* stopReachedRun(

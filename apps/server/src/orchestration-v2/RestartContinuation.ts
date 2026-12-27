@@ -138,7 +138,7 @@ export function restartContinuationRun(
     | "turnItems"
   >,
   now: DateTime.Utc,
-  /** The thread's CLI outlives the server, so its question is still open and its work goes on. */
+  /** The thread's agent outlives the server. */
   held = false,
 ): OrchestrationV2Run | undefined {
   const run = projection.runs.reduce<OrchestrationV2Run | undefined>(
@@ -155,8 +155,7 @@ export function restartContinuationRun(
     run.status === "starting" && run.restartContinuationOfRunId !== undefined;
   const settled = run.status === "completed" || run.status === "waiting";
   if (run.status !== "running" && !preparedContinuation && !settled) return;
-  const blocked = restartContinuationBlockReason(projection, run, now, settled);
-  if (blocked !== undefined && !(held && blocked === "runtime-request")) return;
+  if (restartContinuationBlocked(projection, run, now, settled, held)) return;
   const liveTurnRequired = !preparedContinuation && !settled;
   if (projection.thread.providerInstanceId !== run.providerInstanceId) return;
   const providerThread = projection.providerThreads.find(
@@ -222,6 +221,7 @@ export const continueRestartedRun = Effect.fn("RestartContinuation.continueResta
       { messageIds: [messageId], turnItemTypes: ["secret_request"] },
     );
     if (
+      !held &&
       !resolveProjectSettings(enabled, projection.thread.projectId).settings
         .continueThreadsAfterServerUpdate
     )
@@ -241,8 +241,9 @@ export const continueRestartedRun = Effect.fn("RestartContinuation.continueResta
       source,
       yield* DateTime.now,
       isRestartNoteSource(source, projection.providerTurns),
+      held,
     );
-    if (reason && !(held && reason === "runtime-request")) return yield* skip(reason);
+    if (reason) return yield* skip(reason);
     if (
       projection.runs.some(
         (run) =>

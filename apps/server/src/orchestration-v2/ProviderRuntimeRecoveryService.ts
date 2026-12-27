@@ -1357,9 +1357,10 @@ export const make = Effect.gen(function* () {
               ),
             );
             const enabled =
-              continueAfterRestart !== null &&
-              resolveProjectSettings(continueAfterRestart, projection.thread.projectId).settings
-                .continueThreadsAfterServerUpdate;
+              holders?.isHeld(threadId) === true ||
+              (continueAfterRestart !== null &&
+                resolveProjectSettings(continueAfterRestart, projection.thread.projectId).settings
+                  .continueThreadsAfterServerUpdate);
             const result = yield* reconcileProjection(
               projection,
               trigger,
@@ -1440,22 +1441,29 @@ export const make = Effect.gen(function* () {
     const enabledProjects = Object.entries(enabled.projectSettingsOverrides)
       .filter(([, overrides]) => overrides.continueThreadsAfterServerUpdate === true)
       .map(([id]) => id);
-    if (!enabled.continueThreadsAfterServerUpdate && enabledProjects.length === 0) return;
+    const heldThreads = holders?.heldThreads() ?? new Set<string>();
+    if (
+      !enabled.continueThreadsAfterServerUpdate &&
+      enabledProjects.length === 0 &&
+      heldThreads.size === 0
+    )
+      return;
     const disabledProjects = Object.entries(enabled.projectSettingsOverrides)
       .filter(([, overrides]) => overrides.continueThreadsAfterServerUpdate === false)
       .map(([id]) => id);
-    const threadIds = yield* projections.getRecoveryThreadIds(
+    const continued = yield* projections.getRecoveryThreadIds(
       "restart-continuations",
       enabled.continueThreadsAfterServerUpdate
         ? { exclude: disabledProjects }
         : { include: enabledProjects },
     );
     yield* Effect.forEach(
-      threadIds,
+      new Set([...continued, ...[...heldThreads].map((id) => ThreadId.make(id))]),
       (threadId) =>
         Effect.gen(function* () {
           const projection = yield* projections.getRuntimeRecoveryProjection(threadId);
           if (
+            !heldThreads.has(threadId) &&
             !resolveProjectSettings(enabled, projection.thread.projectId).settings
               .continueThreadsAfterServerUpdate
           )
@@ -1463,7 +1471,7 @@ export const make = Effect.gen(function* () {
           const run = restartContinuationRun(
             yield* rewindUnacceptedRuns(projection),
             yield* DateTime.now,
-            holders?.isHeld(threadId),
+            heldThreads.has(threadId),
           );
           if (!run) return;
           const commandId = CommandId.make(`command:restart-prepare:${run.id}`);

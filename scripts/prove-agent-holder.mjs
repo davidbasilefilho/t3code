@@ -1,6 +1,6 @@
 // Replaces the server while a Claude turn runs (real CLI, fake API, own data) and shows what survives.
 //   node scripts/prove-agent-holder.mjs [command|stream|approval|background|subagent|mcp|call] [flags]
-// `--off`: no holder (today's behavior). `--crash`: SIGKILL the server. `--keep`: keep the temp directory.
+// `--off`: no holder (today's behavior). `--crash`: SIGKILL the server. `--no-continue`: that setting off.
 // `--then-off`: second server without the holder. `--alone`: no second server. The CLI must end in both.
 import * as NodeAssert from "node:assert/strict";
 import * as NodeChildProcess from "node:child_process";
@@ -19,7 +19,7 @@ const crash = args.includes("--crash");
 const keep = args.includes("--keep");
 const alone = args.includes("--alone");
 const thenOff = args.includes("--then-off");
-const FLAGS = ["--off", "--crash", "--keep", "--alone", "--then-off"];
+const FLAGS = ["--off", "--crash", "--keep", "--alone", "--then-off", "--no-continue"];
 const unknown = args.filter((arg) => arg.startsWith("--") && !FLAGS.includes(arg));
 NodeAssert.deepEqual(unknown, [], "unknown flags");
 const serverDir = NodePath.join(import.meta.dirname, "../apps/server");
@@ -47,6 +47,7 @@ NodeFS.writeFileSync(
   NodePath.join(baseDir, "userdata/settings.json"),
   JSON.stringify({
     textGenerationModelSelection: { instanceId: "claudeAgent", model: MODEL },
+    ...(args.includes("--no-continue") ? { continueThreadsAfterServerUpdate: false } : {}),
     ...(scenario === "approval" ? { defaultRuntimeMode: "approval-required" } : {}),
   }),
 );

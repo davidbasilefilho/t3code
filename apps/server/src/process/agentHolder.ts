@@ -370,7 +370,8 @@ export class HeldProcess extends NodeEvents.EventEmitter {
 export interface AgentHoldersShape {
   /** Agents a previous server left running, which this one has not taken over yet. */
   readonly inherited: ReadonlyMap<string, HeldAgent>;
-  /** Whether the thread's agent survives this server's stop, or survived the previous one's. */
+  /** Threads whose agent survives this server's stop, or survived the previous one's. */
+  readonly heldThreads: () => ReadonlySet<string>;
   readonly isHeld: (threadId: string) => boolean;
   /** Wraps the agent's command; `cwd` is entered by the shell, never by the server. */
   readonly hold: (
@@ -463,6 +464,13 @@ const make = Effect.gen(function* () {
       if (!child.detached) live.delete(child);
     });
   };
+  const heldThreads = () =>
+    new Set([
+      ...inherited.keys(),
+      ...[...live].flatMap(([child, { threadId }]) =>
+        child.busy && (child.detached || child.holdable) ? [threadId] : [],
+      ),
+    ]);
   return {
     inherited,
     leftUnits,
@@ -477,12 +485,8 @@ const make = Effect.gen(function* () {
           }),
         ),
       ),
-    isHeld: (threadId) =>
-      inherited.has(threadId) ||
-      [...live].some(
-        ([child, agent]) =>
-          agent.threadId === threadId && child.busy && (child.detached || child.holdable),
-      ),
+    heldThreads,
+    isHeld: (threadId) => heldThreads().has(threadId),
     hold: (command, cwd) => {
       const directory = NodePath.join(root, NodeCrypto.randomUUID());
       return {
