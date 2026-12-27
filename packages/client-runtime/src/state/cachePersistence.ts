@@ -3,6 +3,8 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
 
+import * as ClientCapabilities from "../platform/capabilities.ts";
+
 /**
  * For caches every environment saves once it is live. At launch those saves all encode at the same
  * time, right when the first screen draws and slower environments still connect. An app closed
@@ -19,12 +21,14 @@ export const runCachePersistence = Effect.fn("runCachePersistence")(function* <A
     after: "500 millis",
   },
 ) {
+  const pace = yield* ClientCapabilities.UnattendedPace;
   let next = yield* Queue.take(queue);
   yield* (first.orOnce ?? Effect.never).pipe(Effect.timeoutOption(first.after));
   next = Option.getOrElse(yield* Queue.poll(queue), () => next);
   while (true) {
     yield* persist(next);
     yield* Effect.sleep(interval);
+    yield* pace.betweenSaves;
     next = yield* Queue.take(queue);
   }
 });
