@@ -1,5 +1,5 @@
 #!/bin/bash
-# t3code-fork: keeps my T3 Code fork on GitHub in step with the original, and builds the version with my patches.
+# t3code-fork: keeps my T3 Code fork on GitHub in step with the original, and installs the version with my patches.
 #
 #   main, stable, nightly  exact copies of the original: its main, and what its latest stable and nightly were built from
 #   mine/<number>-<name>  my patches, one per branch, applied in name order
@@ -12,9 +12,9 @@
 # the nightly waits until it fits again. t3code-fork.timer runs `news`.
 #
 #   t3code-fork sync      follow the original, compose and publish the branches
-#   t3code-fork build [nightly|stable]   build the app from that channel, without touching the installed one
-#   t3code-fork install [nightly|stable]   build it, then restart T3 Code into it
-#   t3code-fork news      what the timer runs: sync, build a new nightly while the PC is free, and offer it in the app
+#   t3code-fork download  fetch the app GitHub Actions built from patched/nightly, without touching the installed one
+#   t3code-fork install   download it, then restart T3 Code into it
+#   t3code-fork news      what the timer runs: sync, download a new nightly once it is built, and offer it in the app
 #   t3code-fork idle      what the second timer runs: install the nightly on offer once no thread works
 #   t3code-fork official [nightly|stable]  the way back: restart T3 Code into the original's build of the same version
 #
@@ -92,7 +92,7 @@ added() {
 }
 
 compose() {
-  local channel=$1 up now base branch below tree last result in=() out=() merged=() partly=()
+  local channel=$1 up now base branch below tree last result version in=() out=() merged=() partly=()
   up=$(g rev-parse "refs/heads/$channel")
   now=$up
   while read -r branch; do
@@ -127,10 +127,12 @@ compose() {
   elif [[ $(g rev-parse "$last^{tree}") == "$tree" ]] && g merge-base --is-ancestor "$up" "$last"; then
     result=$last
   else
+    # GitHub Actions names the app after it.
+    version=$(cat "$home/$channel-version" 2>/dev/null) || version=
     # The last published version is a second parent, so patched/* only moves forward.
     result=$(git -C "$repo" -c commit.gpgsign=false commit-tree "$tree" -p "$now" -p "$last" \
       -m "chore: apply the fork's patches to $channel ${up:0:12}" \
-      -m "Upstream: $up"$'\n'"Left out by a conflict: ${out[*]:-none}"$'\n'"Merged by the original: ${merged[*]:-none}")
+      -m "Upstream: $up${version:+$'\n'Version: $version}"$'\n'"Left out by a conflict: ${out[*]:-none}"$'\n'"Merged by the original: ${merged[*]:-none}")
   fi
   g update-ref "refs/heads/patched/$channel" "$result"
   echo "$channel: oficial ${up:0:12}, com os patches ${result:0:12}" >&2
@@ -217,53 +219,25 @@ pc_busy() {
   [[ $(queue status) == *'running['* ]]
 }
 
-build() {
-  local channel=${1:-nightly} tree=$home/build version commit out
-  # shellcheck source=/dev/null
-  . "$home/env.sh"
-  # Everything else on this PC goes first.
-  renice -n 15 $$ >/dev/null
-  ionice -c 3 -p $$
-  export CARGO_BUILD_JOBS=4
-  # /tmp is in memory, and the unpacked app takes over 2 GB.
-  export TMPDIR=$home/tmp
-  rm -rf "$TMPDIR"
-  mkdir -p "$TMPDIR"
-  version=$(<"$home/$channel-version")
-  commit=$(g rev-parse "refs/heads/patched/$channel")
+# download: prints the app GitHub Actions built from patched/nightly, fetched and checked once. It waits in a draft release,
+# which only I can see, because the app carries the original's name and icon and those are not mine to publish.
+download() {
+  local commit version tag out sum
+  commit=$(g rev-parse refs/heads/patched/nightly)
+  version=$(g show -s --format=%B "$commit" | sed -n 's/^Version: //p')
+  [[ -n $version ]] || { echo 'Esta versão ainda não tem um aplicativo no GitHub.' >&2; return 1; }
+  tag=app-$version-${commit:0:12}
   out=$home/builds/$version-${commit:0:12}
-  if [[ -x $out/T3-Code.AppImage ]]; then
-    echo "$out/T3-Code.AppImage"
-    return
+  if [[ ! -x $out/T3-Code.AppImage ]]; then
+    rm -rf "$out.tmp"
+    gh release download "$tag" -R davidbasilefilho/t3code --dir "$out.tmp" >&2
+    mv "$out.tmp"/*.AppImage "$out.tmp/T3-Code.AppImage"
+    sum=$(sed -n 's/^sha512: //p' "$out.tmp/nightly-linux.yml" | base64 -d | od -An -v -tx1 | tr -d ' \n')
+    sha512sum --quiet -c - <<<"$sum  $out.tmp/T3-Code.AppImage" >&2
+    chmod +x "$out.tmp/T3-Code.AppImage"
+    rm -rf "$out"
+    mv "$out.tmp" "$out"
   fi
-  if [[ -e $tree/.git ]]; then
-    git -C "$tree" checkout -q -f --detach "$commit"
-  else
-    g worktree add -q --detach "$tree" "$commit"
-  fi
-  mkdir -p "$out.tmp"
-  cd "$tree"
-  # The public identifiers of T3 Connect, as the original ships them.
-  cp .env.example .env
-  # The original keeps its app able to run on older systems. Mine only runs here, so this system's libc is the limit.
-  sed -i "s/^const GLIBC_BUILD_CEILING = .*/const GLIBC_BUILD_CEILING = \"$(getconf GNU_LIBC_VERSION | cut -d' ' -f2)\";/" scripts/linux-glibc.ts
-  # Only the AppImage runs here. The .deb would write 228 MB more.
-  sed -i 's/target: target === "AppImage" ? \[target, "deb"\] : \[target\]/target: [target]/' scripts/build-desktop-artifact.ts
-  # A clone copies every small file whole. Links to pnpm's own copy take no space.
-  export npm_config_package_import_method=hardlink pnpm_config_package_import_method=hardlink
-  # The package leaves the source maps out, and the web app's take 250 MB on the way.
-  export T3CODE_WEB_SOURCEMAP=0
-  pnpm install --frozen-lockfile >&2
-  # The app looks for updates only in t3code-fork-feed.service, so it never replaces itself with the official build. The
-  # original has this option to test its updater. It must come without an update repository, which would win over it.
-  env -u T3CODE_DESKTOP_UPDATE_REPOSITORY -u GITHUB_REPOSITORY RUSTUP_TOOLCHAIN="${RUSTUP_TOOLCHAIN:-$(rustup toolchain list -q | head -1)}" \
-    node scripts/build-desktop-artifact.ts --platform linux --target AppImage --arch x64 \
-    --mock-updates --mock-update-server-port 37733 \
-    --build-version "$version" --output-dir "$out.tmp" >&2
-  mv "$out.tmp"/*.AppImage "$out.tmp/T3-Code.AppImage"
-  rm -rf "$out"
-  mv "$out.tmp" "$out"
-  rm -rf "$TMPDIR"
   echo "$out/T3-Code.AppImage"
 }
 
@@ -315,7 +289,7 @@ note_installed() {
 # news: once it passed its checks, builds the nightly the last sync brought, at most every three hours, and offers it in the
 # app, which shows it until it is installed.
 news() {
-  local file version now left checks
+  local file version left checks
   note_installed
   version=$(<"$home/nightly-version")
   file=$home/builds/$(<"$home/nightly-version")-$(g rev-parse --short=12 refs/heads/patched/nightly)/T3-Code.AppImage
@@ -333,35 +307,28 @@ news() {
     return 0
   fi
   rm -f "$home/left-told"
-  # Only a version that passed its checks in GitHub Actions. While they run, the next round of the timer asks again.
+  # Only a version GitHub Actions checked and built. While it works, the next round of the timer asks again.
   checks=$(gh run list -R davidbasilefilho/t3code --workflow patched-nightly.yml -c "$(g rev-parse refs/heads/patched/nightly)" \
     --json conclusion,url -q '.[0] | "\(.conclusion) \(.url)"' 2>/dev/null) || return 0
   case $checks in
   success\ *) ;;
   failure\ *)
     [[ $(cat "$home/failed-checks" 2>/dev/null) == "$checks" ]] ||
-      tell "Saiu uma nightly nova, mas a minha versão dela falhou nos testes, então não montei: ${checks#* }"
+      tell "Saiu uma nightly nova, mas a minha versão dela falhou no GitHub, nos testes ou na compilação: ${checks#* }"
     echo "$checks" >"$home/failed-checks"
     return 0
     ;;
   *) return 0 ;;
   esac
-  now=$(date +%s)
-  [[ -n ${T3CODE_FORK_TURN:-} ]] || ((now - $(stat -c %Y "$home/last-news" 2>/dev/null || echo 0) >= 3 * 3600)) || return 0
-  # The heavy work of other sessions does not put it off: with several at work there is always some, and the queue takes turns.
   ! gaming || return 0
-  # Whoever measures on this PC holds the builds back with this file. One that comes through their queue already has its turn.
-  local turn=()
-  [[ -n ${T3CODE_FORK_TURN:-} ]] || { [[ ! -e $home/hold-build ]] || return 0; turn=(queue run --); }
-  touch "$home/last-news"
-  T3CODE_FORK_LOCKED=1 "${turn[@]}" "$HOME/.local/bin/t3code-fork" build nightly && [[ -f $file ]] || {
-    tell 'Saiu uma nightly nova, mas não consegui montar a minha versão dela.'
+  # Whoever measures on this PC holds a new version back with this file.
+  [[ ! -e $home/hold-build ]] || return 0
+  download >/dev/null && [[ -f $file ]] || {
+    tell 'Saiu uma nightly nova, mas não consegui baixar a minha versão dela.'
     return 1
   }
   publish "$file" "A nightly $version do original, com as minhas mudanças."
   keep_newest "$home/builds" '*' 3
-  # What is left of the build is made again by the next one.
-  rm -rf "$home"/build/apps/{web,server}/dist "$home/build/apps/desktop/dist-electron"
 }
 
 app=$HOME/.local/share/t3code/T3-Code.AppImage
@@ -562,11 +529,11 @@ news)
   exit "$code"
   ;;
 idle) idle ;;
-build) build "${2:-nightly}" ;;
+download) download ;;
 install)
-  file=$(build "${2:-nightly}")
+  file=$(download)
   # The way back is ready before the way in.
-  official "${2:-nightly}" >/dev/null
+  official nightly >/dev/null
   rm -f "$home/stay-official"
   restart_into "$file"
   ;;
@@ -578,7 +545,7 @@ official)
   ;;
 swap) swap "$2" ;;
 *)
-  echo "uso: t3code-fork [sync | news | idle | build | install | official] [nightly|stable]" >&2
+  echo "uso: t3code-fork [sync | news | idle | download | install | official [nightly|stable]]" >&2
   exit 2
   ;;
 esac
