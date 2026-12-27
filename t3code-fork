@@ -392,8 +392,8 @@ put_app() {
 }
 
 # swap <app file>: runs on its own, outside T3 Code, because T3 Code closes in the middle of it.
-# Lets every Claude thread finish the command it runs and holds its next one, so the restart cuts none off. An app from
-# before my patch 51 cannot be asked, and is stopped as it is.
+# Waits until the restart cuts nothing off: threads that go on through it need no wait, and the others finish their command
+# and have the next one held. An app from before my patch 51 cannot be asked, and is stopped as it is.
 hold_work() {
   local exe server
   exe=$(sed -n "s/^exe='\(.*\)'$/\1/p" "$HOME/.local/share/com.t3tools.T3Code/open-url") || return 0
@@ -489,7 +489,22 @@ threads_working() {
   [[ $working != 0 ]]
 }
 
+# Whether the running app leaves its Claude threads working while it restarts (my patch 65).
+keeps_agents() {
+  grep -a -q T3CODE_KEEP_AGENTS "$(dirname "$(readlink "/proc/$(app_pid)/exe")")/resources/app.asar"
+}
+
+# Whether the pointer has not moved for ten minutes. The app is gone for some seconds, which should not happen in my sight.
+# The desktop's own idle signal stops while it is told to stay awake.
+away() {
+  local position
+  position=$(hyprctl -i 0 cursorpos 2>/dev/null) && [[ -n $position ]] || return 1
+  [[ $position == "$(cat "$home/pointer" 2>/dev/null)" ]] || echo "$position" >"$home/pointer"
+  [[ -z $(find "$home/pointer" -mmin -10) ]]
+}
+
 # idle: restarts into the nightly the app offers while no thread works and nothing heavy runs, so an update needs no click.
+# Threads that go on through the restart do not hold it, and then it waits until I am away instead.
 # Not after I went back to the official build, and not into one that already failed to open.
 idle() {
   local offered=$home/feed/nightly-linux.yml version file
@@ -498,7 +513,8 @@ idle() {
   version=$(sed -n 's/^version: //p' "$offered")
   [[ $version != "$(cat "$home/installed-version" 2>/dev/null)" && $version != "$(cat "$home/failed-install" 2>/dev/null)" ]] || return 0
   app_pid >/dev/null || return 0
-  ! threads_working && ! pc_busy || return 0
+  pc_busy && return 0
+  if threads_working; then away && keeps_agents || return 0; fi
   for file in "$home/builds/$version"-*/T3-Code.AppImage; do
     [[ ! $file -ef $home/feed/$(sed -n 's/^path: //p' "$offered") ]] || restart_into "$file"
   done
