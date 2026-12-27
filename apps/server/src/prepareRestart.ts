@@ -25,12 +25,14 @@ import { CLAUDE_PROVIDER } from "./orchestration-v2/Adapters/ClaudeAdapterSuppor
 import {
   type ClaudeToolCall,
   ClaudeToolHold,
+  isT3Tool,
   TOOL_HOLD_LIMIT,
 } from "./orchestration-v2/Adapters/claudeToolHold.ts";
 import * as ProjectionStore from "./orchestration-v2/ProjectionStore.ts";
 import { cancelledRosterTaskWork } from "./orchestration-v2/RestartBackgroundNote.ts";
 import { restartContinuationRun } from "./orchestration-v2/RestartContinuation.ts";
 import { RestartGate } from "./restartGate.ts";
+import * as AgentHolder from "./process/agentHolder.ts";
 import * as ServerSettings from "./serverSettings.ts";
 
 export const PREPARE_RESTART_ROUTE = "/api/restart/prepare";
@@ -89,6 +91,7 @@ const threadsWithBackgroundTasks = Effect.gen(function* () {
 
 export const make = Effect.fn("prepareRestart.make")(function* () {
   const toolHold = yield* ClaudeToolHold;
+  const holders = yield* AgentHolder.AgentHolders;
   const restartGate = yield* RestartGate;
   const projections = yield* ProjectionStore.ProjectionStoreV2;
   const serverSettings = yield* ServerSettings.ServerSettingsService;
@@ -111,12 +114,19 @@ export const make = Effect.fn("prepareRestart.make")(function* () {
       ...(yield* threadsWithBackgroundTasks).map(({ threadId }) => threadId),
       ...calls.map(({ threadId }) => threadId),
     ]);
+    const blockedIds = new Set(blocked.map(({ threadId }) => threadId));
     for (const id of threadIds) {
       const threadId = ThreadId.make(id);
+      const outlives = holders?.isHeld(id) === true && !blockedIds.has(id);
+      // Its agent outlives the server. Only a call this server answers would be cut.
+      if (outlives && !calls.some((call) => call.threadId === id && isT3Tool(call.tool))) continue;
       const projection = yield* projections.getRuntimeRecoveryProjection(threadId);
       const name = `"${projection.thread.title}"`;
-      const ownCalls = calls.filter((call) => call.threadId === threadId);
+      const ownCalls = calls.filter(
+        (call) => call.threadId === threadId && (!outlives || isT3Tool(call.tool)),
+      );
       running.push(...ownCalls.map((call) => `${name} ${describeCall(call)}`));
+      if (outlives) continue;
 
       const subagentHeld = held.some(
         (call) => call.threadId === threadId && call.agentId !== undefined,
