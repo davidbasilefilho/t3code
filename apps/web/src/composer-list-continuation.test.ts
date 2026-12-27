@@ -211,6 +211,12 @@ describe("composer list indentation", () => {
     expect(edit.cursorAfter).toBe(result.indexOf("10."));
   });
 
+  it("protects a later selected line once outdenting an earlier line completes a multiline file chip", () => {
+    const value = "[abc\n  - x\n  - z](abc%0A-%20x%0A%20%20-%20z) ";
+    const edit = listOutdentForTab(value, value.indexOf("  - x"), value.indexOf("z") + 1)!;
+    expect(applyEdit(value, edit)).toBe("[abc\n- x\n  - z](abc%0A-%20x%0A%20%20-%20z) ");
+  });
+
   it.each([
     ["1. a\n2. b\n   1. x\n   2. y\n3. c", "1. a\n   1. b\n   2. x\n   3. y\n2. c"],
     [
