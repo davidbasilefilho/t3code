@@ -47,6 +47,8 @@ export interface AgentScopeShape {
    * On Linux the scope already holds the agent, and its PID tells its own OOM kill from a tool's.
    */
   readonly hold: (unit: string, pid: number) => Effect.Effect<void>;
+  /** Tracks a scope a previous server launched, for an agent this one takes over. */
+  readonly adopt?: (threadId: string, unit: string, pid: number) => Effect.Effect<void>;
   /** Windows only: the processes in the unit's job, including workers whose shell has exited. */
   readonly windowsJobPids?: (unit: string) => ReadonlyArray<number>;
   /**

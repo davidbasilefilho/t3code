@@ -18,6 +18,7 @@ import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import { PULL_REQUEST_WATCH_CANDIDATE_CONDITION } from "../orchestration-v2/pullRequestWatch.ts";
 import * as OrchestrationEventStore from "../persistence/OrchestrationEventStore.ts";
 import { windowsPowerShellPath } from "@t3tools/shared/windowsSystem";
+import * as AgentHolder from "../process/agentHolder.ts";
 import { forkParked } from "../serverActivation.ts";
 import * as Settings from "../serverSettings.ts";
 import { holdWindowsSleepInhibitorNative } from "./windowsKeepAwake.ts";
@@ -258,11 +259,17 @@ export const hasProviderWork = Effect.gen(function* () {
 /**
  * Threads a restart would cut off. A thread waiting on a person counts: its approval or question
  * ends with the process, and it does not continue by itself. A queued message counts because
- * recovery pauses the queue, unless it is paused already.
+ * recovery pauses the queue, unless it is paused already. A thread whose agent outlives the server
+ * counts only for those messages and for a secret it asked T3 Code for.
  */
 export const restartBlockedThreads = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
-  return yield* sql<{ readonly threadId: string; readonly needsInput: number }>`
+  const holders = yield* AgentHolder.AgentHolders;
+  const rows = yield* sql<{
+    readonly threadId: string;
+    readonly needsInput: number;
+    readonly waitsOnServer: number;
+  }>`
     WITH blocked AS (
       SELECT run.thread_id
       FROM orchestration_v2_projection_runs AS run
@@ -320,9 +327,23 @@ export const restartBlockedThreads = Effect.gen(function* () {
           AND secret.status IN ('pending', 'running', 'waiting')
           AND secret.type = 'secret_request' AND secret.status = 'waiting'
           AND run.status IN ('preparing', 'starting', 'running', 'waiting')
-      )) AS "needsInput"
+      )) AS "needsInput",
+      (EXISTS (
+        SELECT 1 FROM orchestration_v2_projection_runs AS run
+        WHERE run.thread_id = blocked.thread_id AND run.status = 'queued'
+          AND CASE WHEN json_valid(run.payload_json)
+              THEN json_extract(run.payload_json, '$.queueHeld') END IS NOT 1
+      ) OR EXISTS (
+        SELECT 1 FROM orchestration_v2_projection_turn_items AS secret
+          INDEXED BY orchestration_v2_projection_turn_items_active_run_idx
+        WHERE secret.thread_id = blocked.thread_id
+          AND secret.status IN ('pending', 'running', 'waiting')
+          AND secret.type = 'secret_request' AND secret.status = 'waiting'
+          AND secret.run_id IS NOT NULL
+      )) AS "waitsOnServer"
     FROM blocked
   `.pipe(NodeSqliteClient.readOnly);
+  return rows.filter((row) => row.waitsOnServer === 1 || !holders?.isHeld(row.threadId));
 });
 
 export const restartBlockers = restartBlockedThreads.pipe(

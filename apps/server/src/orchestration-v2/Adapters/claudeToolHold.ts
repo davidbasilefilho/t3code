@@ -29,6 +29,9 @@ const WAITING_TOOLS: ReadonlySet<string> = new Set([
   "mcp__t3-code__request_secret",
 ]);
 
+/** T3 Code's own tools, whose calls the server answers. */
+export const isT3Tool = (tool: string) => tool.startsWith("mcp__t3-code__");
+
 export interface ClaudeToolCall {
   readonly threadId: ThreadId;
   readonly tool: string;
@@ -47,11 +50,17 @@ export const make = () => {
     for (const listener of listeners) listener();
   };
 
-  const begin = (id: string, call: ClaudeToolCall, signal: AbortSignal, kill: () => void) => {
+  const begin = (
+    id: string,
+    call: ClaudeToolCall,
+    signal: AbortSignal,
+    kill: () => void,
+    outlives: () => boolean,
+  ) => {
     const run = () => {
       if (!WAITING_TOOLS.has(call.tool)) running.set(id, call);
     };
-    if (holds === 0) {
+    if (holds === 0 || (!isT3Tool(call.tool) && outlives())) {
       run();
       return Promise.resolve();
     }
@@ -74,8 +83,11 @@ export const make = () => {
     });
   };
 
-  /** One Claude process: its calls, from before each starts until its result arrives. */
-  const session = (threadId: ThreadId) => {
+  /**
+   * One Claude process: its calls, from before each starts until its result arrives. While it
+   * `outlives` the server, a hold stops only calls to T3 Code.
+   */
+  const session = (threadId: ThreadId, outlives: () => boolean = () => false) => {
     const own = new Set<string>();
     let cli: Pick<SpawnedProcess, "kill"> | undefined;
     const kill = () => void cli?.kill("SIGKILL");
@@ -105,6 +117,7 @@ export const make = () => {
             },
             signal,
             kill,
+            outlives,
           );
           return {};
         },
@@ -124,7 +137,7 @@ export const make = () => {
           if (result?.behavior !== "allow") return result;
           // Its result is the person's answer, which a restart must not lose.
           if (tool === "AskUserQuestion") running.set(options.toolUseID, call);
-          else await begin(options.toolUseID, call, options.signal, kill);
+          else await begin(options.toolUseID, call, options.signal, kill, outlives);
           return result;
         },
       observe: (message: SDKMessage) => {
