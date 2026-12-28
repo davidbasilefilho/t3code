@@ -24,10 +24,12 @@ import {
   PlusIcon,
 } from "lucide-react";
 import { useMessages, msg, T, useGT } from "gt-react";
-import { memo, useState } from "react";
+import { memo, useRef, useState } from "react";
 
 import { textDirection } from "~/textDirection";
 import { cn } from "~/lib/utils";
+import { useClientSettings } from "../../hooks/useSettings";
+import { useCollapseWhenIdle } from "../useCollapseWhenIdle";
 import { useQuietThreadProjection } from "~/state/entities";
 import { filesystemEnvironment, useFilesystemReadAccess } from "~/state/filesystem";
 import { useEnvironmentQuery } from "~/state/query";
@@ -277,6 +279,16 @@ export function ThreadRepositorySections(props: ThreadRepositorySectionsProps) {
   const [showAll, setShowAll] = useState(false);
   const [expandedKey, setExpandedKey] = useState<string | null>(null);
   const [isPickerOpen, setIsPickerOpen] = useState(false);
+  const areaRef = useRef<HTMLDivElement>(null);
+  useCollapseWhenIdle({
+    areaRef,
+    armed: showAll || expandedKey !== null,
+    seconds: useClientSettings((settings) => settings.sidebarFoldIdleSeconds),
+    collapse: () => {
+      setShowAll(false);
+      setExpandedKey(null);
+    },
+  });
   const canAddWorktree = useAtomValue(
     filesystemEnvironment.addTaskFolderRepository.permissionAtom(props.environmentId),
   );
@@ -345,7 +357,7 @@ export function ThreadRepositorySections(props: ThreadRepositorySectionsProps) {
   );
 
   return (
-    <>
+    <div ref={areaRef} className="contents">
       {sections.visible.length === 0 && props.explainsEmpty && props.reachesTracked ? (
         <p className="px-2.5 py-2 text-xs/5 text-muted-foreground">
           {taskFolder === null
@@ -407,6 +419,6 @@ export function ThreadRepositorySections(props: ThreadRepositorySectionsProps) {
           </MenuPopup>
         </Menu>
       ) : null}
-    </>
+    </div>
   );
 }
