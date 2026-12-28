@@ -149,7 +149,7 @@ export const OrchestratorMcpTarget = Schema.Struct({
   projectId: Schema.optional(
     ProjectId.annotate({
       description:
-        "With `environmentId`: its project to run in. Default: the one with this project's repository.",
+        "Project to run in, when the work belongs to another one (`t3_project_list`). The child starts in its folder. Default: this project, or with `environmentId` the one with this project's repository.",
     }),
   ),
 });
