@@ -1230,6 +1230,12 @@ const SETTINGS_ROWS = [
     searchTerms: [msg("about check for updates download install upgrade release")],
   },
   {
+    id: "safe-stop",
+    title: msg("Stop agents safely"),
+    to: "/settings/about",
+    searchTerms: [msg("shut down turn off computer power restart quit pause agents command")],
+  },
+  {
     id: "update-track",
     title: msg("Update track"),
     to: "/settings/about",
@@ -2071,7 +2077,7 @@ const SETTINGS_SUBSECTIONS = {
   },
   about: {
     title: msg("App"),
-    rows: ["app-version", "update-track", "cli-command", "mobile-app", "welcome-page"],
+    rows: ["app-version", "safe-stop", "update-track", "cli-command", "mobile-app", "welcome-page"],
   },
 } satisfies Record<string, { title: string | Msg; rows: SettingsSearchItemId[] }>;
 
