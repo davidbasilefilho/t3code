@@ -549,6 +549,8 @@ swap() {
   hold_work
   stop_app
   for file in "${db[@]}"; do [[ ! -e $data/$file ]] || cp --reflink=auto "$data/$file" "$saved/"; done
+  # Mine, not part of this tool: an open app would write its old list of languages back.
+  "$HOME/.local/bin/spelling-languages" >/dev/null 2>&1 || :
   put_app "$1"
   opened=0
   opens || opened=$?
