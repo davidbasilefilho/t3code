@@ -3052,6 +3052,8 @@
   "f870e34a14ad3a3c": "Abrir o Wrapped 2026",
   "43bf8f748f083289": "Focar a próxima área do workspace",
   "b67bb846c01caafa": "Focar a área anterior do workspace",
+  "d7a761b8fa39d7dd": "Parar agentes com segurança",
+  "78331f78c2700ad7": "Deixar os agentes continuarem",
   "534ca1f3a56c84db": "Abrir configurações",
   "61baf378ec5ec79b": "Desafixar projeto",
   "518bcedca1107e81": "Fixar projeto",
@@ -3560,6 +3562,26 @@
   "f8eb9982a2ef2897": "Abrir uma superfície",
   "15c3625e1fb38d6f": "Rolar abas para a esquerda",
   "9d797b98df95cd23": "Rolar abas para a direita",
+  "71be47450eed1402": "Não foi possível parar os agentes",
+  "14c671371a859418": "Não foi possível deixar os agentes continuarem",
+  "5c9e32e48bfaaa89": "Nenhum agente começa um comando novo.",
+  "81cf2a0e43b5a35d": [["threads", "plural", { "one": [["threads"], " agente está terminando o comando dele. Mantenha o computador ligado."], "other": [["threads"], " agentes estão terminando os comandos deles. Mantenha o computador ligado."] }]],
+  "1d1225bd4da0d74c": "Você pode desligar o computador. Os agentes continuam quando o T3 Code abrir de novo.",
+  "6dda0f0fe18c6171": [
+    [
+      "backgroundTasks",
+      "plural",
+      {
+        "one": ["Você pode desligar o computador. Os agentes continuam quando o T3 Code abrir de novo. ", ["backgroundTasks"], " comando em segundo plano será encerrado."],
+        "other": ["Você pode desligar o computador. Os agentes continuam quando o T3 Code abrir de novo. ", ["backgroundTasks"], " comandos em segundo plano serão encerrados."]
+      }
+    ]
+  ],
+  "abe0aad72189a388": "Antes de desligar o computador, deixe cada agente terminar o comando dele sem começar outro.",
+  "6458d91973a68559": "Agentes parados",
+  "d622ce60fae2fd66": "Parando os agentes",
+  "1d5fed48df3443e6": "Parar com segurança",
+  "d6f03b7273e2e348": "Deixar os agentes continuarem",
   "cf0a17d6b4b901cd": [["list", "select", { "other": "Visualizações de issues salvas", "pullRequest": "Visualizações de pull requests salvas" }]],
   "faa750474945192c": [["list", "select", { "other": "Não foi possível salvar as visualizações de issues", "pullRequest": "Não foi possível salvar as visualizações de PR" }]],
   "6cf8e3fc407b9cd7": "O armazenamento local está indisponível ou cheio. Tente novamente depois de liberar espaço ou permitir o armazenamento.",
@@ -11708,6 +11730,7 @@
   "2446344cc0192553": "títulos gerados de threads controle de versão conteúdo provedor padrão",
   "d503b7b5c884e329": "títulos gerados de threads prompt estilo personalizado nomenclatura renomear gerar novamente",
   "4a586e2689f2d497": "sobre verificar atualizações baixar instalar atualizar versão",
+  "f9e8b99aee772eff": "desligar encerrar computador energia reiniciar sair pausar agentes comando",
   "44d8a71d6a8af6ff": "canal de versões estável latest nightly pré-lançamento",
   "57e546f4a6e5972e": "Comando t3",
   "53950e7deed2d40e": "cli terminal shell path instalar linha de comando",
