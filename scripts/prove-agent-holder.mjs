@@ -442,9 +442,12 @@ try {
       followUp = reply.stdout.includes("ok") && identity(file("cli.pid")) === before.cli;
     }
     if (scenario === "subagent") {
+      const { ordinal } = last();
       const isDone = () => rows("subagents").every(({ status }) => status === "completed");
       await until(isDone, 60_000, "the subagent's end").catch((error) => log(error.message));
-      await until(() => last()?.status === "completed", 20_000, "the last turn").catch(() => {});
+      // The end of the subagent wakes the thread, and that turn starts a moment later.
+      const isWoken = () => last().ordinal > ordinal && last().status === "completed";
+      await until(isWoken, 20_000, "the last turn").catch(() => {});
     }
     console.log("\nruns:");
     for (const run of rows("runs")) console.log(`  ${run.ordinal} ${run.status} ${run.id}`);
