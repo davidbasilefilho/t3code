@@ -90,7 +90,7 @@ added() {
 }
 
 compose() {
-  local channel=$1 up now base branch below tree last result version in=() out=() merged=() partly=()
+  local channel=$1 up now base from branch below tree last result version in=() out=() merged=() partly=()
   up=$(g rev-parse "refs/heads/$channel")
   now=$up
   while read -r branch; do
@@ -103,13 +103,16 @@ compose() {
     for below in "${in[@]}" "${merged[@]}"; do
       ! g merge-base --is-ancestor "$below" "$branch" || base=$below
     done
-    if tree=$(g merge-tree --write-tree --no-messages --merge-base="$base" "$now" "$branch" 2>/dev/null); then
+    # That one may be older than the nightly this patch was fitted to, and what the original changed in between is not the
+    # patch's. A clash already solved in the patch would come back.
+    from=$(g merge-tree --write-tree --no-messages "$base" "$(base_of "$branch")" 2>/dev/null) || from=$base
+    if tree=$(g merge-tree --write-tree --no-messages --merge-base="$from" "$now" "$branch" 2>/dev/null); then
       if [[ $tree == "$(g rev-parse "$now^{tree}")" ]]; then
         merged+=("$branch")
         continue
       fi
       # Much of it already there means the original probably solved the same problem another way.
-      (($(added "$now" "$tree") * 3 > $(added "$base" "$branch") * 2)) || partly+=("$branch")
+      (($(added "$now" "$tree") * 3 > $(added "$from" "$branch") * 2)) || partly+=("$branch")
       now=$(commit_step "$tree" "$now" "$branch" "$base")
       in+=("$branch")
     else
