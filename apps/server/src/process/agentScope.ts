@@ -21,6 +21,7 @@ import * as Path from "effect/Path";
 import * as Semaphore from "effect/Semaphore";
 
 import * as ServerConfig from "../config.ts";
+import { AGENT_THREAD_ENV } from "../preview/PortScanner.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import * as AgentHolder from "./agentHolder.ts";
 import * as MacProcessEnvironment from "./macProcessEnvironment.ts";
@@ -126,8 +127,20 @@ const CLEAR_FAILED_INTERVAL = "1 second";
 const CLEAR_FAILED_ATTEMPTS = 120;
 const MAX_TRACKED_THREADS = 500;
 
+const AGENT_SCOPE_PATTERN = /^t3code-(.+)-[0-9a-f]{8}\.scope$/;
+
 const unitName = (name: string, suffix: string) =>
   `t3code-${name}-${NodeCrypto.randomUUID().slice(0, 8)}.${suffix}`;
+
+function parseEnvironThread(raw: string): string | undefined {
+  const prefix = `${AGENT_THREAD_ENV}=`;
+  const value = raw
+    .split("\0")
+    .find((entry) => entry.startsWith(prefix))
+    ?.slice(prefix.length)
+    .trim();
+  return value || undefined;
+}
 
 // A job is created only once the agent runs, so a unit that is never held costs nothing.
 function makeWindows(): AgentScopeShape {
@@ -415,15 +428,40 @@ export const make = Effect.gen(function* () {
     const events = controlGroup ? yield* readCgroupFile(controlGroup, "cgroup.events") : "";
     if (parseCgroupCounter(events, "populated") === 0) return;
     // Stopping the slice would stop the agents this server takes over, so the others go by name.
-    const held = new Set([...(holders?.inherited.values() ?? [])].map(({ unit }) => unit));
-    const units =
-      held.size === 0
-        ? [ownedSlice]
-        : (yield* fileSystem
-            .readDirectory(path.join("/sys/fs/cgroup", controlGroup))
-            .pipe(Effect.orElseSucceed(() => []))).filter(
-            (name) => name.endsWith(".scope") && !held.has(name),
-          );
+    const inherited = [...(holders?.inherited.values() ?? [])];
+    const held = new Set(inherited.flatMap(({ unit }) => (unit === undefined ? [] : [unit])));
+    const heldThreads = new Set(holders?.inherited.keys());
+    const units: Array<string> = [];
+    if (heldThreads.size === 0) {
+      units.push(ownedSlice);
+    } else {
+      const entries = yield* fileSystem
+        .readDirectory(path.join("/sys/fs/cgroup", controlGroup))
+        .pipe(Effect.orElseSucceed(() => [] as ReadonlyArray<string>));
+      for (const name of entries) {
+        if (!name.endsWith(".scope") || held.has(name)) continue;
+        // Another agent scope is never a command scope, even for the same thread.
+        if (AGENT_SCOPE_PATTERN.test(name)) {
+          units.push(name);
+          continue;
+        }
+        const procs = yield* readCgroupFile(path.join(controlGroup, name), "cgroup.procs");
+        let belongsToHeld = false;
+        for (const line of procs.split("\n")) {
+          const pid = line.trim();
+          if (pid.length === 0) continue;
+          const environ = yield* fileSystem
+            .readFileString(`/proc/${pid}/environ`)
+            .pipe(Effect.orElseSucceed(() => ""));
+          const threadId = parseEnvironThread(environ);
+          if (threadId !== undefined && heldThreads.has(threadId)) {
+            belongsToHeld = true;
+            break;
+          }
+        }
+        if (!belongsToHeld) units.push(name);
+      }
+    }
     if (units.length === 0) return;
     yield* Effect.logWarning("Stopping agents left by a previous server", { slice: ownedSlice });
     const stopped = yield* runner
@@ -890,7 +928,7 @@ export const make = Effect.gen(function* () {
     return {
       slice: sliceControlGroup,
       scopes: entries.flatMap((unit) => {
-        const agent = /^t3code-(.+)-[0-9a-f]{8}\.scope$/.exec(unit)?.[1];
+        const agent = AGENT_SCOPE_PATTERN.exec(unit)?.[1];
         return agent === undefined
           ? []
           : [{ path: path.join(ownedControlGroup, unit), threadId: threadByUnit.get(unit), agent }];
