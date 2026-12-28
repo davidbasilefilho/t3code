@@ -23,12 +23,6 @@ const STARVATION_MILLIS = 30_000;
 // Bounds snapshots held across stream queues; a full backlog makes streams wait to read more.
 const MAX_QUEUED = 4 * MAX_EVENTS;
 
-/** How long snapshots of a thread no client has open wait for others to share their commit. */
-export const gatherMillis = Config.Number("T3CODE_PROVIDER_COMMIT_GATHER_MS").pipe(
-  Config.withDefault(250),
-  Effect.orDie,
-);
-
 export const enabled = Config.Boolean("T3CODE_PROVIDER_COMMIT_BATCHING").pipe(
   Config.withDefault(true),
   Effect.orDie,
@@ -173,7 +167,6 @@ export const make = Effect.fn("ProviderCommitBatch.make")(function* (
   ) => Effect.Effect<void, CommitBatchError> = (work) => work,
   /** Whether a client has the thread open; its streams rank first. */
   isViewed: (threadId: string) => boolean = () => false,
-  gatherMillis = 0,
 ) {
   const wake = yield* Queue.sliding<void>(1);
   const backlog = yield* Semaphore.make(MAX_QUEUED);
@@ -330,24 +323,6 @@ export const make = Effect.fn("ProviderCommitBatch.make")(function* (
     }
     return { units, reason, dequeued };
   };
-  // When the queued snapshots have to commit: at once when a client or another write waits for them.
-  const dueAt = () => {
-    let due = Infinity;
-    for (const stream of streams) {
-      const oldest = stream.jobs[0];
-      if (oldest === undefined) continue;
-      if (
-        waitingWrites.size > 0 ||
-        pending.size >= MAX_EVENTS ||
-        stream.finishing ||
-        stream.priority === undefined ||
-        isViewed(stream.priority.threadId)
-      )
-        return 0;
-      due = Math.min(due, oldest.queuedAt + gatherMillis);
-    }
-    return due;
-  };
   // Commits a prefix of `units` in one transaction and returns how many it took.
   const commitPrefix = (units: ReadonlyArray<Unit>, reason: Batch["reason"]) =>
     Effect.uninterruptibleMask((restore) =>
@@ -426,13 +401,7 @@ export const make = Effect.fn("ProviderCommitBatch.make")(function* (
   if (enabled) {
     yield* Effect.forever(
       Effect.gen(function* () {
-        const now = yield* Clock.currentTimeMillis;
-        if (gatherMillis > 0) {
-          const wait = dueAt() - now;
-          if (wait > 0 && wait !== Infinity)
-            return yield* Queue.take(wake).pipe(Effect.timeoutOption(wait));
-        }
-        const batch = nextBatch(now);
+        const batch = nextBatch(yield* Clock.currentTimeMillis);
         if (batch === undefined) return yield* Queue.take(wake);
         const taken = yield* commitPrefix(batch.units, batch.reason);
         let released = batch.dequeued;
@@ -473,7 +442,6 @@ export const make = Effect.fn("ProviderCommitBatch.make")(function* (
     );
     return yield* Effect.uninterruptibleMask((restore) => {
       waitingWrites.set(jobs, priority);
-      Queue.offerUnsafe(wake, undefined);
       return restore(
         Effect.gen(function* () {
           for (const job of jobs) yield* job.settled;
@@ -579,10 +547,7 @@ export const make = Effect.fn("ProviderCommitBatch.make")(function* (
               false,
             );
           } else {
-            if (stream.unsettled > 0) {
-              stream.finishing = true;
-              Queue.offerUnsafe(wake, undefined);
-            }
+            if (stream.unsettled > 0) stream.finishing = true;
             if (signal._tag === "End") reply = Effect.succeed(true);
             else if (signal._tag === "Failure") reply = Effect.failCause(signal.cause);
             else {
