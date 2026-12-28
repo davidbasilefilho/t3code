@@ -249,7 +249,11 @@ const make = (quit: QuitState): DesktopLifecycle["Service"] => ({
       const appLinkPrefix = `${ElectronProtocol.getDesktopScheme(environment.isDevelopment)}:`;
       const args = yield* HostProcess.Arguments;
       yield* electronApp.relaunch({
-        execPath: channelSwitch?.execPath ?? (yield* HostProcess.ExecutablePath),
+        execPath:
+          channelSwitch?.execPath ??
+          (environment.platform === "linux" && Option.isSome(environment.appImagePath)
+            ? environment.appImagePath.value
+            : yield* HostProcess.ExecutablePath),
         args: channelSwitch
           ? []
           : args.slice(1).filter((arg) => !arg.toLowerCase().startsWith(appLinkPrefix)),

@@ -243,6 +243,7 @@ describe("DesktopLifecycle", () => {
       const layerEnvironment = Layer.succeed(DesktopEnvironment.DesktopEnvironment, {
         platform: "linux",
         isDevelopment: false,
+        appImagePath: Option.none(),
       } as DesktopEnvironment.DesktopEnvironment["Service"]);
       const layer = DesktopLifecycle.layer.pipe(
         Layer.provideMerge(
@@ -278,6 +279,59 @@ describe("DesktopLifecycle", () => {
       );
 
       assert.deepEqual(options, { execPath: "/opt/T3 Code/t3code", args: ["--no-sandbox"] });
+    }),
+  );
+
+  it.effect.each([
+    {
+      name: "uses APPIMAGE on Linux",
+      platform: "linux" as const,
+      appImagePath: Option.some("/home/user/T3 Code.AppImage"),
+      expected: "/home/user/T3 Code.AppImage",
+    },
+    {
+      name: "keeps ExecutablePath outside Linux",
+      platform: "darwin" as const,
+      appImagePath: Option.some("/home/user/T3 Code.AppImage"),
+      expected: "/tmp/.mount_T3Code/t3code",
+    },
+  ])("relaunch $name", ({ platform, appImagePath, expected }) =>
+    Effect.gen(function* () {
+      const relaunched = yield* Deferred.make<Electron.RelaunchOptions>();
+      const layerEnvironment = Layer.succeed(DesktopEnvironment.DesktopEnvironment, {
+        platform,
+        isDevelopment: false,
+        appImagePath,
+      } as DesktopEnvironment.DesktopEnvironment["Service"]);
+      const layer = DesktopLifecycle.layer.pipe(
+        Layer.provideMerge(
+          layerElectronApp(
+            new Map(),
+            Effect.void,
+            () => Effect.void,
+            (options) => Deferred.succeed(relaunched, options).pipe(Effect.asVoid),
+          ),
+        ),
+        Layer.provideMerge(layerElectronTheme),
+        Layer.provideMerge(layerElectronWindow()),
+        Layer.provideMerge(layerDesktopWindow()),
+        Layer.provideMerge(layerEnvironment),
+        Layer.provideMerge(DesktopShutdown.layer),
+        Layer.provideMerge(DesktopState.layer),
+      );
+
+      const options = yield* Effect.gen(function* () {
+        const lifecycle = yield* DesktopLifecycle.DesktopLifecycle;
+        yield* (yield* DesktopShutdown.DesktopShutdown).markComplete;
+        yield* lifecycle.relaunch("network access changed");
+        return yield* Deferred.await(relaunched);
+      }).pipe(
+        Effect.provide(layer),
+        Effect.provideService(HostProcess.ExecutablePath, "/tmp/.mount_T3Code/t3code"),
+        Effect.provideService(HostProcess.Arguments, ["/tmp/.mount_T3Code/t3code", "--no-sandbox"]),
+      );
+
+      assert.deepEqual(options, { execPath: expected, args: ["--no-sandbox"] });
     }),
   );
 
