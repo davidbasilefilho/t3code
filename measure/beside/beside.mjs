@@ -70,7 +70,7 @@ try {
   const page = async (method, params) => { const t = (await (await fetch(`http://${url}/json`)).json()).find((x) => x.type === "page"), ws = new WebSocket(t.webSocketDebuggerUrl); await new Promise((r) => (ws.onopen = r));
     const answer = new Promise((r) => (ws.onmessage = (e) => { const m = JSON.parse(e.data); if (m.id === 1) r(m.result); })); ws.send(JSON.stringify({ id: 1, method, params })); const a = await answer; ws.close(); return a; };
   if (process.env.VIEW) { const to = `/${read(path.join(data, "environment-id")).trim()}/${encodeURIComponent(process.env.VIEW)}`; await page("Runtime.evaluate", { expression: `location.hash.startsWith("#/") ? (location.hash = "#" + ${JSON.stringify(to)}) : (history.pushState({}, "", ${JSON.stringify(to)}), dispatchEvent(new PopStateEvent("popstate")))` }); await sleep(5000); }
-  if (steps?.default) await steps.default({ page, sleep, cli, data, project, child });
+  if (steps?.default) await steps.default({ page, sleep, cli, data, project, child, screen: env.DISPLAY });
   if (process.env.SHOT) fs.writeFileSync(process.env.SHOT, Buffer.from((await page("Page.captureScreenshot", { format: "png" })).data, "base64"));
   await sleep(WARM * 1000); const c0 = calls, first = snap(), t0 = Date.now(), mem = {}; let last = first;
   while (Date.now() - t0 < W * 1000) { await sleep(5000); last = snap(); for (const [k, o] of Object.entries(last)) (mem[k] ??= []).push([o.mb, o.n]); }
