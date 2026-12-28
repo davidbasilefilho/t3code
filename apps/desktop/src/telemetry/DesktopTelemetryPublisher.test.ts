@@ -141,6 +141,7 @@ describe("DesktopTelemetryPublisher", () => {
             getSystemIdleState: () => Effect.succeed("active"),
             getCurrentThermalState: Effect.succeed("nominal"),
             onSimpleEvent: () => Effect.void,
+            onShutdown: () => Effect.void,
             onThermalStateChange: () => Effect.void,
             onSpeedLimitChange: () => Effect.void,
           }),
