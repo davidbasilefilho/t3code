@@ -251,7 +251,7 @@ import { createSidebarShiftGuard } from "./Sidebar.shiftGuard";
 import { pickSnoozePreset, resolveSnoozePresets, type SnoozePreset } from "./Sidebar.snooze";
 import { deriveProviderEntriesByEnvironment } from "../providerInstances";
 import { useStableCallback } from "../hooks/useStableCallback";
-import { useCollapseIdleShelves } from "./useCollapseIdleShelves";
+import { useCollapseWhenIdle } from "./useCollapseWhenIdle";
 import {
   resolveSidebarRouteReveal,
   type SidebarRouteReveal,
@@ -607,16 +607,18 @@ function useSidebarThreads(input: {
     false,
     Schema.Boolean,
   );
+  const [showAllFolderKeys, setShowAllFolderKeys] = useState<ReadonlySet<string>>(() => new Set());
   const foldIdle = useClientSettings((s) => ({
     settled: s.sidebarFoldIdleSettled,
     snoozed: s.sidebarFoldIdleSnoozed,
     working: s.sidebarFoldIdleWorking,
     seconds: s.sidebarFoldIdleSeconds,
   }));
-  useCollapseIdleShelves({
-    sidebarRef,
+  useCollapseWhenIdle({
+    areaRef: sidebarRef,
     seconds: foldIdle.seconds,
     armed:
+      showAllFolderKeys.size > 0 ||
       (foldIdle.settled && settledShelfExpanded) ||
       (foldIdle.snoozed && snoozedShelfExpanded) ||
       (foldIdle.working && workingShelfExpanded),
@@ -624,12 +626,12 @@ function useSidebarThreads(input: {
       if (foldIdle.settled) setSettledShelfExpanded(false);
       if (foldIdle.snoozed) setSnoozedShelfExpanded(false);
       if (foldIdle.working) setWorkingShelfExpanded(false);
+      setShowAllFolderKeys(new Set());
     },
   });
   // Shared with the old per-project sidebar, so folders keep their open state.
   const projectExpandedById = useUiStateStore((store) => store.projectExpandedById);
   const setProjectExpanded = useUiStateStore((store) => store.setProjectExpanded);
-  const [showAllFolderKeys, setShowAllFolderKeys] = useState<ReadonlySet<string>>(() => new Set());
   const [settledTail, setSettledTail] = useState({
     scopeKey: projectScopeKey,
     count: THREAD_LIST_SETTLED_INITIAL_COUNT,
