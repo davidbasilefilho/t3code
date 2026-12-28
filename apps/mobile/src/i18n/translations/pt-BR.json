@@ -8157,7 +8157,7 @@
   "a11d4aaba4b92904": "Argumentos adicionais para codex app-server.",
   "fd8cd77752d4afdb": "Argumentos adicionais para claude.",
   "132f8e552eb8d55f": "De 100.000 a 1.000.000 de tokens.",
-  "ac60d03ec5c82a45": "Para threads ociosas com mais de 200.000 tokens.",
+  "9796c931b061e495": "Para threads ociosas com mais de 100.000 tokens (200.000+: Quando você voltar).",
   "2467f0a5748bffe2": "A chave de API e o Agent Platform cobram por uso.",
   "ff96bb4d949b8f78": "Chave do Gemini ou chave expressa do Vertex AI.",
   "945b72d3ecaa2705": "O ID do projeto, não o nome.",

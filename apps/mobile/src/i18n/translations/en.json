@@ -7707,7 +7707,7 @@
   "a11d4aaba4b92904": "Extra arguments for codex app-server.",
   "fd8cd77752d4afdb": "Extra arguments for claude.",
   "132f8e552eb8d55f": "From 100,000 to 1,000,000 tokens.",
-  "ac60d03ec5c82a45": "For idle threads over 200,000 tokens.",
+  "9796c931b061e495": "For idle threads over 100,000 tokens (200,000+: “When you return”).",
   "2467f0a5748bffe2": "API key and Agent Platform charge per use.",
   "ff96bb4d949b8f78": "Gemini or Vertex AI express key.",
   "945b72d3ecaa2705": "The project's ID, not its name.",

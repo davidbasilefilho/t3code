@@ -127,6 +127,37 @@ describe("CodexAdapter context usage", () => {
       updatedAt: "2026-08-29T00:00:00.000Z",
     });
   });
+
+  it("sets a 30-minute prompt cache expiry only for GPT-5.6 and later", () => {
+    const sample = {
+      total: {
+        totalTokens: 250_000,
+        inputTokens: 240_000,
+        cachedInputTokens: 200_000,
+        outputTokens: 10_000,
+        reasoningOutputTokens: 0,
+      },
+      last: {
+        totalTokens: 250_000,
+        inputTokens: 240_000,
+        cachedInputTokens: 200_000,
+        outputTokens: 10_000,
+        reasoningOutputTokens: 0,
+      },
+      modelContextWindow: 400_000,
+    };
+    const updatedAt = "2026-12-28T20:00:00.000Z";
+    for (const model of ["gpt-5.6-sol", "gpt-6.3-astra"]) {
+      const usage = CodexAdapter.codexProviderTurnTokenUsage(sample, updatedAt, model);
+      assert.equal(usage.promptCacheTtlMs, 30 * 60_000);
+      assert.equal(usage.promptCacheExpiresAt, "2026-12-28T20:30:00.000Z");
+    }
+    for (const model of ["gpt-5.5", "gpt-5.4-mini", "gpt-5.3-codex-spark"]) {
+      const usage = CodexAdapter.codexProviderTurnTokenUsage(sample, updatedAt, model);
+      assert.isUndefined(usage.promptCacheTtlMs);
+      assert.isUndefined(usage.promptCacheExpiresAt);
+    }
+  });
 });
 
 describe("CodexAdapter steer receipts", () => {
