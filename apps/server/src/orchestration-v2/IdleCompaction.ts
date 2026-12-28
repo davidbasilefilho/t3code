@@ -164,6 +164,39 @@ export function idleCompactionWindow(
 }
 
 /**
+ * Whether a message from the server's side should compact the thread first, as a client's would:
+ * the thread is idle, and its conversation is large and past its prompt cache.
+ */
+export function returnCompactionDue(
+  {
+    thread,
+    runs,
+    providerThreads,
+    providerTurns,
+  }: Pick<OrchestrationV2ThreadProjection, "thread" | "runs" | "providerThreads" | "providerTurns">,
+  nowMs: number,
+): boolean {
+  const providerThread = providerThreads.find(
+    (candidate) => candidate.id === thread.activeProviderThreadId,
+  );
+  if (
+    providerThread === undefined ||
+    providerThread.providerInstanceId !== thread.providerInstanceId ||
+    runs.some((run) => run.status === "queued" || isActiveRun(run))
+  )
+    return false;
+  const turnUsage = latestTokenUsage(providerTurns, providerThread.id);
+  const availableAt = resumeCompactionAvailableAtMs({
+    provider: providerThread.driver,
+    // An imported conversation has a size and no turn yet.
+    usedTokens: turnUsage?.usedTokens ?? providerThread.contextUsage?.usedTokens,
+    updatedAt: turnUsage?.updatedAt ?? DateTime.formatIso(providerThread.updatedAt),
+    promptCacheTtlMs: turnUsage?.promptCacheTtlMs,
+  });
+  return availableAt !== null && nowMs >= availableAt;
+}
+
+/**
  * Whether a client's "When you return" compaction came from a copy of the thread that is behind:
  * the thread is busy, or the run that ended last left a conversation that is small or still
  * cached, so an up-to-date client would have sent the message as is. Reads only that run, which a
