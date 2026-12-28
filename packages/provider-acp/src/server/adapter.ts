@@ -846,6 +846,11 @@ export interface AcpAdapterFlavor {
   /** Antigravity 1.5+ usage: inputTokens leaves out cachedReadTokens, while outputTokens already includes thoughtTokens. */
   readonly geminiPromptUsage?: boolean;
   /**
+   * Documented or assumed prompt cache lifetime in milliseconds. When set, settled turns that
+   * received a `usage_update` report `providerTurn.tokenUsage` with this TTL and expiry.
+   */
+  readonly promptCacheTtlMs?: number;
+  /**
    * Fails a dispatched prompt after this long with no update for its session while no
    * agent request, tool or subagent is open, and replaces the agent before the next turn.
    */
@@ -2112,6 +2117,7 @@ interface ActiveAcpTurn {
       }
     | undefined;
   contextUsage: ThreadTokenUsageSnapshot | null;
+  lastUsageUpdateAt: DateTime.Utc | null;
   nativeMetadata: OrchestrationV2ProviderThreadNativeMetadata | null;
   readonly tools: Map<string, AcpToolCallState>;
   /** Confirmed T3 MCP tool outputs keyed by `${toolCallId}\0${tool}\0${inputHash}`. */
@@ -8296,11 +8302,13 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
             );
             if (stateEvent === undefined) return;
             if (stateEvent._tag === "UsageUpdated") {
+              const updatedAt = yield* DateTime.now;
               yield* Ref.update(contextUsageBySessionId, (current) =>
                 new Map(current).set(notification.sessionId, stateEvent.usage),
               );
               if (context?.nativeThreadId === notification.sessionId) {
                 context.contextUsage = stateEvent.usage;
+                context.lastUsageUpdateAt = updatedAt;
               }
             } else {
               const metadata = yield* Ref.modify(nativeMetadataBySessionId, (current) => {
@@ -10927,6 +10935,23 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
           ...(status === "running" || status === "pending"
             ? {}
             : {
+                ...(flavor.promptCacheTtlMs !== undefined &&
+                context.contextUsage !== null &&
+                context.lastUsageUpdateAt !== null
+                  ? {
+                      tokenUsage: {
+                        usedTokens: Math.max(0, context.contextUsage.usedTokens),
+                        maxTokens: context.contextUsage.maxTokens ?? null,
+                        promptCacheTtlMs: flavor.promptCacheTtlMs,
+                        promptCacheExpiresAt: DateTime.formatIso(
+                          DateTime.add(context.lastUsageUpdateAt, {
+                            milliseconds: flavor.promptCacheTtlMs,
+                          }),
+                        ),
+                        updatedAt: DateTime.formatIso(context.lastUsageUpdateAt),
+                      },
+                    }
+                  : {}),
                 // Records per-turn PromptResponse.usage when the agent reports it;
                 // agents that omit usage stay unavailable here.
                 turnTokenUsage: acpPerTurnPromptUsage(
@@ -12893,6 +12918,7 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
               closingAssistantSegments: [],
               nativeGoalEnded: false,
               contextUsage: rememberedContextUsage ?? turnInput.providerThread.contextUsage ?? null,
+              lastUsageUpdateAt: null,
               nativeMetadata: initialNativeMetadata,
               tools: new Map(),
               claimedToolResults: new Map(),

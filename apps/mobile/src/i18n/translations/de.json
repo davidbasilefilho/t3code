@@ -8030,7 +8030,7 @@
   "20ef7845b99603bb": "Wird importiert…",
   "d732f806391636c1": "Importieren",
   "7328ef5a5167c6e2": "Erweitert",
-  "85a695899f0fee37": "Für Claude-Threads mit über 200.000 Tokens. „Vor Ablauf des Caches“ ist Beta.",
+  "892a7202ec0762ca": "Für inaktive Threads mit über 200.000 Token. Vor Ablauf des Caches (Beta): Claude, Codex GPT-5.6+ und Antigravity; bei deiner Rückkehr: nur Claude.",
   "488894c9b68517b1": "Automatische Updates",
   "0636e5ba7d87a000": "Während kein Agent arbeitet",
   "47df001126c2c3d8": "Statusprüfungen",

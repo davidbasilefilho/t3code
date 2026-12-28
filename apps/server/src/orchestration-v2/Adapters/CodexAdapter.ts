@@ -390,10 +390,31 @@ function canReuseCodexContextUsage(previous: ModelSelection, next: ModelSelectio
   );
 }
 
+const CODEX_PROMPT_CACHE_TTL_MS = 30 * 60_000;
+
+/**
+ * OpenAI documents a 30-minute minimum prompt cache lifetime for GPT-5.6 and later;
+ * older models keep 5-10 minutes and are left unconfigured.
+ */
+function codexPromptCacheTtlMs(model: string | undefined): number | undefined {
+  const match = /^gpt-(\d+)(?:\.(\d+))?(?=$|[-.])/i.exec(model?.trim() ?? "");
+  if (match === null) return undefined;
+  const major = Number(match[1]);
+  const minor = Number(match[2] ?? "0");
+  return major >= 6 || (major === 5 && minor >= 6) ? CODEX_PROMPT_CACHE_TTL_MS : undefined;
+}
+
 export function codexProviderTurnTokenUsage(
   tokenUsage: CodexSchema.V2ThreadTokenUsageUpdatedNotification["tokenUsage"],
   updatedAt: string,
+  model?: string,
 ) {
+  const promptCacheTtlMs = codexPromptCacheTtlMs(model);
+  const updatedAtMs = Date.parse(updatedAt);
+  const promptCacheExpiresAt =
+    promptCacheTtlMs === undefined || !Number.isFinite(updatedAtMs)
+      ? undefined
+      : DateTime.formatIso(DateTime.makeUnsafe(updatedAtMs + promptCacheTtlMs));
   return {
     usedTokens: Math.max(0, tokenUsage.last.totalTokens),
     maxTokens: tokenUsage.modelContextWindow ?? null,
@@ -401,6 +422,8 @@ export function codexProviderTurnTokenUsage(
     cachedInputTokens: Math.max(0, tokenUsage.last.cachedInputTokens),
     outputTokens: Math.max(0, tokenUsage.last.outputTokens),
     reasoningOutputTokens: Math.max(0, tokenUsage.last.reasoningOutputTokens),
+    ...(promptCacheTtlMs === undefined ? {} : { promptCacheTtlMs }),
+    ...(promptCacheExpiresAt === undefined ? {} : { promptCacheExpiresAt }),
     updatedAt,
   };
 }
@@ -6547,6 +6570,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
             const tokenUsage = codexProviderTurnTokenUsage(
               payload.tokenUsage,
               DateTime.formatIso(yield* DateTime.now),
+              reroutedTurnModels.get(payload.turnId) ?? context.input.modelSelection.model,
             );
             context.latestContextUsage = tokenUsage;
             yield* emitProviderEvent({
