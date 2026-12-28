@@ -563,7 +563,6 @@ swap() {
     rm -f "$home/failed-install"
     withdraw
     echo "O T3 Code abriu com $1. Cópia do anterior em $saved."
-    notify-send 'T3 Code' 'Abriu com a versão nova.' || :
     rm -f "$home/resume-thread"
     return
   fi

@@ -23,7 +23,7 @@ The head of the file lists the settings. `DB` is a copy of a real `statev2.sqlit
 | --- | --- | --- |
 | `--heap-growing-percent=30` in the server, set after start (mine/71) | server 368 to 308 MB on average; processor 12.4 to 13.4 % | yes |
 | `MALLOC_ARENA_MAX=2` | no difference | no |
-| Snapshots of threads nobody has open wait 250 ms and share a commit (mine/69) | to be measured on the built app, against `T3CODE_PROVIDER_COMMIT_GATHER_MS=0` | - |
+| Snapshots of threads nobody has open wait 250 ms and share a commit (mine/69) | no gain: 224, 222 and 192 MB a minute with it, 223, 220 and 222 without. Tool events, which are most of the writes, do not go through the shared commit | no, undone |
 
 ## Before trusting a number
 
