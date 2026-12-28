@@ -907,7 +907,9 @@ const SETTINGS_ROWS = [
     title: msg("Compact idle threads"),
     to: "/settings/providers",
     scope: "environment-defaults",
-    searchTerms: [msg("claude context compaction idle cache tokens usage summary resume")],
+    searchTerms: [
+      msg("claude codex antigravity context compaction idle cache tokens usage summary resume"),
+    ],
   },
   {
     id: "auto-settle-merged-threads",

@@ -8484,7 +8484,7 @@
   "20ef7845b99603bb": "Importowanie…",
   "d732f806391636c1": "Importuj",
   "7328ef5a5167c6e2": "Zaawansowane",
-  "85a695899f0fee37": "Wątki Claude powyżej 200 000 tokenów. „Przed wygaśnięciem cache” to beta.",
+  "892a7202ec0762ca": "Dla bezczynnych wątków mających ponad 200 000 tokenów. Przed wygaśnięciem pamięci podręcznej (beta): Claude, Codex GPT-5.6+ i Antigravity; po powrocie: tylko Claude.",
   "488894c9b68517b1": "Automatyczne aktualizacje",
   "0636e5ba7d87a000": "Gdy żaden agent nie pracuje",
   "47df001126c2c3d8": "Sprawdzanie stanu",
