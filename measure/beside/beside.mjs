@@ -41,6 +41,7 @@ const env = { ...process.env, PATH: `${bin}:${process.env.PATH}`, HOME: home, XD
   T3CODE_HOME: t3, ANTHROPIC_BASE_URL: `http://127.0.0.1:${api.address().port}`, ANTHROPIC_API_KEY: "sk-bench", CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1", OTEL_SDK_DISABLED: "true", T3CODE_DISABLE_AUTO_UPDATE: "1" };
 fs.mkdirSync(env.XDG_RUNTIME_DIR, { mode: 0o700 });
 for (const k of Object.keys(env)) if (/^(CLAUDE(CODE$|_(CODE_(?!DISABLE_NON)|CONFIG|SESSION|EFFORT|PID))|ANTHROPIC_AUTH|OMARCHY|WAYLAND|DISPLAY$|HYPR|DBUS|ELECTRON|T3CODE_(THREAD|AGENT|MCP|PORT)|NODE_OPTIONS|APPIMAGE|APPDIR)/.test(k)) delete env[k];
+if (process.env.BUS) env.DBUS_SESSION_BUS_ADDRESS = env.DBUS_SYSTEM_BUS_ADDRESS = process.env.BUS;
 // A virtual screen: the app crashes without one. XVFB names the program when it is not in the path.
 const screen = spawn(process.env.XVFB ?? "Xvfb", ["-displayfd", "3", "-screen", "0", "1600x1000x24", "-nolisten", "tcp"], { stdio: ["ignore", "ignore", "ignore", "pipe"] });
 env.DISPLAY = ":" + String(await new Promise((r) => screen.stdio[3].once("data", r))).trim(); env.XDG_SESSION_TYPE = "x11";
@@ -69,7 +70,7 @@ try {
   const page = async (method, params) => { const t = (await (await fetch(`http://${url}/json`)).json()).find((x) => x.type === "page"), ws = new WebSocket(t.webSocketDebuggerUrl); await new Promise((r) => (ws.onopen = r));
     const answer = new Promise((r) => (ws.onmessage = (e) => { const m = JSON.parse(e.data); if (m.id === 1) r(m.result); })); ws.send(JSON.stringify({ id: 1, method, params })); const a = await answer; ws.close(); return a; };
   if (process.env.VIEW) { const to = `/${read(path.join(data, "environment-id")).trim()}/${encodeURIComponent(process.env.VIEW)}`; await page("Runtime.evaluate", { expression: `location.hash.startsWith("#/") ? (location.hash = "#" + ${JSON.stringify(to)}) : (history.pushState({}, "", ${JSON.stringify(to)}), dispatchEvent(new PopStateEvent("popstate")))` }); await sleep(5000); }
-  if (steps?.default) await steps.default({ page, sleep, cli, data, project });
+  if (steps?.default) await steps.default({ page, sleep, cli, data, project, child });
   if (process.env.SHOT) fs.writeFileSync(process.env.SHOT, Buffer.from((await page("Page.captureScreenshot", { format: "png" })).data, "base64"));
   await sleep(WARM * 1000); const c0 = calls, first = snap(), t0 = Date.now(), mem = {}; let last = first;
   while (Date.now() - t0 < W * 1000) { await sleep(5000); last = snap(); for (const [k, o] of Object.entries(last)) (mem[k] ??= []).push([o.mb, o.n]); }
