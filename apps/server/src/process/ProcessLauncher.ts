@@ -44,7 +44,27 @@ const make = Effect.fn("ProcessLauncher.make")(function* (responseTimeout?: Dura
   // The trampoline keeps a hung cwd or PATH entry from stalling the helper, and with it every command.
   // Fresh: the server has already built this layer around the forking spawner.
   const launched = Layer.fresh(NonBlockingSpawner.layer).pipe(Layer.provideMerge(helper));
+  // A command that outlives the server would keep the helper with it. An AppImage is unmounted when
+  // the app closes, and the helper would crash on the program that is gone. The commands go on.
+  let helperPid: number | undefined;
+  yield* Effect.addFinalizer(() =>
+    Effect.sync(() => {
+      if (helperPid === undefined) return;
+      try {
+        process.kill(helperPid, "SIGKILL");
+      } catch {}
+    }),
+  );
   return yield* Layer.build(launched).pipe(
+    Effect.tap((context) =>
+      Effect.addFinalizer(() =>
+        Context.get(context, NodeChildProcessSpawner.ProxyProcess).currentPid.pipe(
+          Effect.map((pid) => {
+            helperPid = Option.getOrUndefined(pid);
+          }),
+        ),
+      ),
+    ),
     Effect.map((context) => {
       const proxy = Context.get(context, NodeChildProcessSpawner.ProxyProcess);
       return Context.make(
