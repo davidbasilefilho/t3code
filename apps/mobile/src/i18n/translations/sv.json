@@ -7960,7 +7960,7 @@
   "a11d4aaba4b92904": "Extra argument för codex app-server.",
   "fd8cd77752d4afdb": "Extra argument för claude.",
   "132f8e552eb8d55f": "Från 100 000 till 1 000 000 token.",
-  "ac60d03ec5c82a45": "För inaktiva trådar över 200 000 token.",
+  "9796c931b061e495": "För inaktiva trådar över 100 000 token (200 000+: När du kommer tillbaka).",
   "2467f0a5748bffe2": "API-nyckel och Agent Platform debiteras per användning.",
   "ff96bb4d949b8f78": "Gemini-nyckel eller expressnyckel för Vertex AI.",
   "945b72d3ecaa2705": "Projektets ID, inte dess namn.",

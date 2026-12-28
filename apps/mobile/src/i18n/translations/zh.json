@@ -7259,7 +7259,7 @@
   "a11d4aaba4b92904": "codex app-server 的额外参数。",
   "fd8cd77752d4afdb": "claude 的额外参数。",
   "132f8e552eb8d55f": "100,000 至 1,000,000 个 token。",
-  "ac60d03ec5c82a45": "适用于超过 200,000 token 的闲置会话。",
+  "9796c931b061e495": "适用于超过 100,000 token 的闲置会话（200,000+: 在你回来后）。",
   "2467f0a5748bffe2": "API 密钥和 Agent Platform 按用量计费。",
   "ff96bb4d949b8f78": "Gemini 密钥或 Vertex AI 快速模式密钥。",
   "945b72d3ecaa2705": "项目的 ID，而不是名称。",
