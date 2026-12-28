@@ -5,6 +5,13 @@ const INTERACTIONS = ["pointermove", "pointerdown", "wheel", "keydown", "focusin
 
 const WORK_ELSEWHERE = ["pointerdown", "keydown", "wheel"] as const;
 
+/** A menu of the area, or a dialog over it, which may belong to a row that closing would remove. */
+const hasOpenPopup = (area: HTMLElement) =>
+  area.querySelector("[data-popup-open]") !== null ||
+  Array.from(area.ownerDocument.querySelectorAll("[role=dialog],[role=alertdialog]")).some(
+    (dialog) => !dialog.contains(area),
+  );
+
 /**
  * Runs `collapse` once the area went `seconds` without a pointer, a key or an open menu. A pointer
  * resting on it is someone reading, until they work elsewhere and leave it there.
@@ -27,7 +34,7 @@ export function useCollapseWhenIdle(input: {
     let timer = setTimeout(check, idleMs);
     function check() {
       const reading = !workedElsewhere && area!.matches(":hover");
-      if (reading || area!.querySelector("[data-popup-open]")) lastUsed = performance.now();
+      if (reading || hasOpenPopup(area!)) lastUsed = performance.now();
       const left = lastUsed + idleMs - performance.now();
       if (left <= 0) collapse();
       else timer = setTimeout(check, left);
