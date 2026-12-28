@@ -14,6 +14,7 @@ import {
   type ServerFeatureFlags,
   type ServerLifecycleStreamReadyEvent,
   type ServerSelfUpdateProgressEvent,
+  type ServerSafeStop,
   type ServerScheduledUpdate,
   type ServerSelfUpdateResult,
   ServerSelfUpdateError,
@@ -1438,23 +1439,37 @@ export function createServerEnvironmentAtoms<R, E>(
       Atom.withLabel(`environment-data:server:legacy-thread-migration:${environmentId}`),
     ),
   );
-  const scheduledUpdate = createEnvironmentRpcSubscriptionAtomFamily(runtime, {
-    label: "environment-data:server:scheduled-update",
-    tag: WS_METHODS.serverGetScheduledUpdate,
-    // The last answer says nothing about a server that is away, perhaps restarting.
-    transform: (updates) =>
-      Stream.unwrap(
-        Effect.map(EnvironmentSupervisor.EnvironmentSupervisor, (supervisor) =>
-          Stream.merge(
-            updates,
-            SubscriptionRef.changes(supervisor.state).pipe(
-              Stream.filter(({ phase }) => phase !== "connected"),
-              Stream.map(() => null),
-            ),
+  /** The last answer says nothing about a server that is away, perhaps restarting. */
+  const nullWhileAway = <A, E, R>(updates: Stream.Stream<A, E, R>) =>
+    Stream.unwrap(
+      Effect.map(EnvironmentSupervisor.EnvironmentSupervisor, (supervisor) =>
+        Stream.merge(
+          updates,
+          SubscriptionRef.changes(supervisor.state).pipe(
+            Stream.filter(({ phase }) => phase !== "connected"),
+            Stream.map(() => null),
           ),
         ),
       ),
+    );
+  const scheduledUpdate = createEnvironmentRpcSubscriptionAtomFamily(runtime, {
+    label: "environment-data:server:scheduled-update",
+    tag: WS_METHODS.serverGetScheduledUpdate,
+    transform: nullWhileAway,
   });
+  const safeStop = createEnvironmentRpcSubscriptionAtomFamily(runtime, {
+    label: "environment-data:server:safe-stop",
+    tag: WS_METHODS.serverGetSafeStop,
+    transform: nullWhileAway,
+  });
+  /** How far a connected server is with stopping its agents, or null while they may work. */
+  const safeStopAtom = Atom.family((environmentId: EnvironmentId) =>
+    Atom.make((get): ServerSafeStop | null =>
+      get(configValueAtom(environmentId))?.environment.capabilities.safeStop === true
+        ? AsyncResult.getOrElse(get(safeStop({ environmentId, input: {} })), () => null)
+        : null,
+    ).pipe(Atom.withLabel(`environment-data:server:safe-stop-value:${environmentId}`)),
+  );
   /** The update waiting for a connected server's threads, or whose restart failed; not while this client restarts it. */
   const scheduledUpdateAtom = Atom.family((environmentId: EnvironmentId) =>
     Atom.make((get): ServerScheduledUpdate | null =>
@@ -2084,6 +2099,17 @@ export function createServerEnvironmentAtoms<R, E>(
     cancelScheduledUpdate: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:cancel-scheduled-update",
       tag: WS_METHODS.serverCancelScheduledUpdate,
+      concurrency: { mode: "singleFlight", key: ({ environmentId }) => environmentId },
+    }),
+    safeStopAtom,
+    startSafeStop: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:start-safe-stop",
+      tag: WS_METHODS.serverStartSafeStop,
+      concurrency: { mode: "singleFlight", key: ({ environmentId }) => environmentId },
+    }),
+    cancelSafeStop: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:cancel-safe-stop",
+      tag: WS_METHODS.serverCancelSafeStop,
       concurrency: { mode: "singleFlight", key: ({ environmentId }) => environmentId },
     }),
     stageServerUpdate: createEnvironmentRpcCommand(runtime, {

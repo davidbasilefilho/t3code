@@ -22,9 +22,10 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 
 import * as ServerConfig from "../config.ts";
+import { ClaudeToolHold } from "../orchestration-v2/Adapters/claudeToolHold.ts";
 
 /** `0` ends every agent with the server. */
-export const AGENT_HOLDER_ENV = "T3CODE_KEEP_AGENTS";
+const AGENT_HOLDER_ENV = "T3CODE_KEEP_AGENTS";
 /** How long an agent works on without a server. */
 const GRACE_SECONDS = 120;
 /** The journal is in memory. An agent whose turn prints more ends with the server. */
@@ -419,6 +420,7 @@ const make = Effect.gen(function* () {
   )
     return undefined;
   const { stateDir } = yield* ServerConfig.ServerConfig;
+  const toolHold = yield* ClaudeToolHold;
   const runFork = Effect.runForkWith(yield* Effect.context<never>());
   const now = yield* Clock.currentTimeMillis;
   const owner = { pid: process.pid, startTime };
@@ -468,7 +470,9 @@ const make = Effect.gen(function* () {
     new Set([
       ...inherited.keys(),
       ...[...live].flatMap(([child, { threadId }]) =>
-        child.busy && (child.detached || child.holdable) ? [threadId] : [],
+        child.busy && (child.detached || (child.holdable && !toolHold.isShutdownHeld()))
+          ? [threadId]
+          : [],
       ),
     ]);
   return {
@@ -566,6 +570,8 @@ const make = Effect.gen(function* () {
       return child;
     },
     detach: Effect.sync(() => {
+      // No server follows before the computer goes down, which would cut the agent off.
+      if (toolHold.isShutdownHeld()) return;
       for (const [child, { unit }] of live) {
         if (!child.busy || !child.holdable) continue;
         child.detach();
