@@ -248,7 +248,7 @@ import { createSidebarShiftGuard } from "./Sidebar.shiftGuard";
 import { pickSnoozePreset, resolveSnoozePresets, type SnoozePreset } from "./Sidebar.snooze";
 import { deriveProviderEntriesByEnvironment } from "../providerInstances";
 import { useStableCallback } from "../hooks/useStableCallback";
-import { useCollapseIdleShelves } from "./useCollapseIdleShelves";
+import { useCollapseWhenIdle } from "./useCollapseWhenIdle";
 import {
   resolveSidebarRouteReveal,
   type SidebarRouteReveal,
@@ -595,8 +595,8 @@ function useSidebarThreads(input: {
     working: s.sidebarFoldIdleWorking,
     seconds: s.sidebarFoldIdleSeconds,
   }));
-  useCollapseIdleShelves({
-    sidebarRef,
+  useCollapseWhenIdle({
+    areaRef: sidebarRef,
     seconds: foldIdle.seconds,
     armed:
       (foldIdle.settled && settledShelfExpanded) ||
