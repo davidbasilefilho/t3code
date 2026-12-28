@@ -4,8 +4,11 @@
 //   AGENTS=6 agents, SECONDS_=120 measured, WARM=60 before it, DB=<statev2.sqlite> a copy of a real list (only numbers leave),
 //   VIEW=<thread id> the thread on screen, SHOT=<file.png> a picture of it, STEPS=<file.mjs> does something in
 //   the window first (its default export) and decides what the model answers (`model`), CLIENT=<json> the settings of the window, KEEP=1 leaves the folder.
-import { spawn, execFile, execFileSync } from "node:child_process"; import fs from "node:fs"; import http from "node:http"; import path from "node:path";
+import { spawn, spawnSync, execFile, execFileSync } from "node:child_process"; import fs from "node:fs"; import http from "node:http"; import path from "node:path";
 import { promisify } from "node:util"; import { setTimeout as sleep } from "node:timers/promises";
+// The copied list names real folders, and an agent in it that goes on would write there: they are read-only for the run.
+const real = [path.join(process.env.HOME, "dev"), path.join(process.env.HOME, ".t3")].filter((d) => fs.existsSync(d));
+if (!process.env.BESIDE_SHUT) { const r = spawnSync("bwrap", ["--die-with-parent", "--dev-bind", "/", "/", ...real.flatMap((d) => ["--ro-bind", d, d]), process.execPath, ...process.argv.slice(1)], { stdio: "inherit", env: { ...process.env, BESIDE_SHUT: "1" } }); if (r.error) throw r.error; process.exit(r.status ?? 1); }
 const app = path.resolve(process.argv[2]), out = process.argv[3];
 const N = Number(process.env.AGENTS ?? 6), W = Number(process.env.SECONDS_ ?? 120), WARM = Number(process.env.WARM ?? 60);
 const root = path.join(process.env.HOME, ".cache/t3-beside"); fs.mkdirSync(root, { recursive: true });

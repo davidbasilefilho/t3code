@@ -25,9 +25,17 @@ The head of the file lists the settings. `DB` is a copy of a real `statev2.sqlit
 | `MALLOC_ARENA_MAX=2` | no difference | no |
 | Snapshots of threads nobody has open wait 250 ms and share a commit (mine/69) | no gain: 224, 222 and 192 MB a minute with it, 223, 220 and 222 without. Tool events, which are most of the writes, do not go through the shared commit | no, undone |
 
+## Leads not tried yet
+
+- The window closed to the tray is only hidden and keeps its memory (about 190 MB in a run, 330 MB after an hour of use). It could be closed for real after some seconds and made again from the tray. The notices of finished threads are sent by the window, so they would have to come from the main process.
+- The window after a while without focus: what a collection gives back (`HeapProfiler.collectGarbage` and `Memory.simulatePressureNotification` through the `page` of a `STEPS` file), and what it keeps of threads opened before.
+- The start of the window peaks at 765 MB with long threads, twice what it settles at.
+- The main process (135 MB) and the Chromium helpers (78 MB) have not been looked at.
+
 ## Before trusting a number
 
 - Run each side at least three times, taking turns. The server alone varies by 100 MB between equal runs.
 - Set V8 options after the start. Before it, they invalidate the compile cache and the start gets slower.
+- `DB` can hold threads that were at work when it was copied, and the app goes on with them. End them in the copy first. The real folders are read-only for the run, which needs `bwrap`.
 - Do not measure while a game or another heavy job runs: `lease run` keeps the turns.
 - The speed of the game itself is measured by its own telemetry, not here.
