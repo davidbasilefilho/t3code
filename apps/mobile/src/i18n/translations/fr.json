@@ -8214,7 +8214,7 @@
   "a11d4aaba4b92904": "Arguments supplémentaires pour codex app-server.",
   "fd8cd77752d4afdb": "Arguments supplémentaires pour claude.",
   "132f8e552eb8d55f": "De 100 000 à 1 000 000 jetons.",
-  "ac60d03ec5c82a45": "Pour les fils inactifs de plus de 200 000 jetons.",
+  "9796c931b061e495": "Pour les fils inactifs de plus de 100 000 jetons (200 000+: À votre retour).",
   "2467f0a5748bffe2": "La clé d’API et Agent Platform sont facturées à l’usage.",
   "ff96bb4d949b8f78": "Clé Gemini ou clé express Vertex AI.",
   "945b72d3ecaa2705": "L’ID du projet, pas son nom.",

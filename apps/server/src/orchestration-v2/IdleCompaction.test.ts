@@ -368,15 +368,26 @@ function makeIdleCompactionRuntime(input: {
 }
 
 describe("idleCompactionWindow", () => {
-  it("skips small contexts, unknown expiry, other providers, switched threads or models, compactions, and side chats", () => {
+  it("skips small contexts, unknown expiry, switched threads or models, compactions, and side chats", () => {
     const cache = { cacheExpiresInMs: 60 * MINUTE_MS };
-    expect(idleCompactionWindow(records({ ...cache, usedTokens: 199_999 }), NOW_MS)).toBeNull();
+    expect(idleCompactionWindow(records({ ...cache, usedTokens: 100_000 }), NOW_MS)).not.toBeNull();
+    expect(idleCompactionWindow(records({ ...cache, usedTokens: 99_999 }), NOW_MS)).toBeNull();
     expect(idleCompactionWindow(records(), NOW_MS)).toBeNull();
     const codex = records(cache);
     codex.providerThreads = [
       { ...codex.providerThreads[0]!, driver: ProviderDriverKind.make("codex") },
     ];
-    expect(idleCompactionWindow(codex, NOW_MS)).toBeNull();
+    expect(idleCompactionWindow(codex, NOW_MS)).not.toBeNull();
+    const antigravity = records(cache);
+    antigravity.providerThreads = [
+      { ...antigravity.providerThreads[0]!, driver: ProviderDriverKind.make("antigravity") },
+    ];
+    expect(idleCompactionWindow(antigravity, NOW_MS)).not.toBeNull();
+    const noExpiryCodex = records();
+    noExpiryCodex.providerThreads = [
+      { ...noExpiryCodex.providerThreads[0]!, driver: ProviderDriverKind.make("codex") },
+    ];
+    expect(idleCompactionWindow(noExpiryCodex, NOW_MS)).toBeNull();
     const switched = records(cache);
     switched.thread = { ...switched.thread, providerInstanceId: ProviderInstanceId.make("codex") };
     expect(idleCompactionWindow(switched, NOW_MS)).toBeNull();
@@ -424,7 +435,22 @@ describe("IdleCompactionService", () => {
     { mode: "beforeCacheExpires", reads: 1 },
     { mode: "beforeCacheExpires", override: "off", reads: 0 },
     { mode: "beforeCacheExpires", projectDisabled: true, reads: 0 },
-    { mode: "beforeCacheExpires", driver: "codex", instance: "codex", reads: 0 },
+    { mode: "beforeCacheExpires", driver: "codex", instance: "codex", reads: 1 },
+    {
+      mode: "beforeCacheExpires",
+      driver: "codex",
+      instance: "codex",
+      override: "off",
+      reads: 0,
+    },
+    { mode: "beforeCacheExpires", driver: "antigravity", instance: "antigravity", reads: 1 },
+    {
+      mode: "beforeCacheExpires",
+      driver: "antigravity",
+      instance: "antigravity",
+      override: "off",
+      reads: 0,
+    },
     { mode: "beforeCacheExpires", unconfigured: true, reads: 1 },
   ] as const)(
     "loads history only for eligible idle compaction: $mode/$override/$projectDisabled/$instance/$unconfigured",
