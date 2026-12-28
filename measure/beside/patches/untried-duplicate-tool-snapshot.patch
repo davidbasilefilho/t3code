@@ -1,0 +1,18 @@
+diff --git i/apps/server/src/orchestration-v2/Adapters/ClaudeAdapter.ts w/apps/server/src/orchestration-v2/Adapters/ClaudeAdapter.ts
+index b7da9fa67a..0fe3f878d2 100644
+--- i/apps/server/src/orchestration-v2/Adapters/ClaudeAdapter.ts
++++ w/apps/server/src/orchestration-v2/Adapters/ClaudeAdapter.ts
+@@ -11152,9 +11152,10 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
+             toolCallsFor(input.context, presented).set(input.nativeItemId, presented);
+             if (
+               !addsPresentation &&
+-              presented.classification.itemType === "file_change" &&
+-              fileNameFromClaudeTool(existing.toolName, existing.input, "running") ===
+-                fileNameFromClaudeTool(presented.toolName, presented.input, "running")
++              (Equal.equals(existing.input, presented.input) ||
++                (presented.classification.itemType === "file_change" &&
++                  fileNameFromClaudeTool(existing.toolName, existing.input, "running") ===
++                    fileNameFromClaudeTool(presented.toolName, presented.input, "running")))
+             ) {
+               return presented;
+             }
