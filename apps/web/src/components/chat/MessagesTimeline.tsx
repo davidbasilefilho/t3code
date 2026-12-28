@@ -1796,16 +1796,24 @@ const ConversationTimeline = memo(function ConversationTimeline({
         handleContentSizeChanged(laidOutData);
       });
     };
-    const stopListeningToContentSize = list
-      ?.getState()
-      .listen("totalSize", () => scheduleContentSizeChanged());
+    const noteContentHeight = () => {
+      const length = list?.getState().contentLength;
+      if (typeof length === "number") viewport?.noteContentHeight?.(length);
+    };
+    const stopListeningToContentSize = list?.getState().listen("totalSize", () => {
+      noteContentHeight();
+      scheduleContentSizeChanged();
+    });
     const stopListeningToHeaderSize = list?.getState().listen("headerSize", (size) => {
       headerSizeRef.current = Number.isFinite(size) ? size : 0;
+      noteContentHeight();
     });
+    const stopListeningToFooterSize = list?.getState().listen("footerSize", noteContentHeight);
     scheduleContentSizeChanged();
     return () => {
       stopListeningToContentSize?.();
       stopListeningToHeaderSize?.();
+      stopListeningToFooterSize?.();
       stopListeningToViewportNavigation?.();
       stopPreservingReadingPosition?.();
       stopRememberingRelease?.();
