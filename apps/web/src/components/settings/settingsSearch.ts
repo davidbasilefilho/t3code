@@ -559,6 +559,30 @@ const SETTINGS_ROWS = [
     searchTerms: [msg("hide fold running monitoring threads inbox sidebar shelf")],
   },
   {
+    id: "fold-idle-settled",
+    title: msg("Fold Settled when idle"),
+    to: "/settings/general",
+    searchTerms: [msg("collapse close hide sidebar shelf automatically inactivity timeout")],
+  },
+  {
+    id: "fold-idle-snoozed",
+    title: msg("Fold Snoozed when idle"),
+    to: "/settings/general",
+    searchTerms: [msg("collapse close hide sidebar shelf automatically inactivity timeout")],
+  },
+  {
+    id: "fold-idle-working",
+    title: msg("Fold Working when idle"),
+    to: "/settings/general",
+    searchTerms: [msg("collapse close hide sidebar shelf automatically inactivity timeout")],
+  },
+  {
+    id: "fold-idle-seconds",
+    title: msg("Fold after"),
+    to: "/settings/general",
+    searchTerms: [msg("collapse close hide sidebar shelf automatically inactivity timeout")],
+  },
+  {
     id: "boring-sidebar",
     title: msg("Boring sidebar (group by project)"),
     to: "/settings/labs",
@@ -1841,7 +1865,16 @@ const SETTINGS_SUBSECTIONS = {
   },
   sidebar: {
     title: msg("Sidebar"),
-    rows: ["navigation-entries", "project-grouping", "project-order", "working-shelf"],
+    rows: [
+      "navigation-entries",
+      "project-grouping",
+      "project-order",
+      "working-shelf",
+      "fold-idle-settled",
+      "fold-idle-snoozed",
+      "fold-idle-working",
+      "fold-idle-seconds",
+    ],
   },
   confirmations: {
     title: msg("Confirmations"),
