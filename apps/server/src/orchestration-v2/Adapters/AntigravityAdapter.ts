@@ -80,6 +80,8 @@ import {
 import { AntigravityProviderCapabilities } from "../../provider/acp/AntigravityConfig.ts";
 
 const ANTIGRAVITY_IDLE_TIMEOUT_MS = 30 * 60_000;
+// Measured assumption (no published TTL): across 15 pauses of 5-51 min, 13 kept the cache and 2 lost it (16m, 36m).
+const ANTIGRAVITY_PROMPT_CACHE_TTL_MS = 30 * 60_000;
 const ANTIGRAVITY_PROVIDER = ProviderDriverKind.make("antigravity");
 // Updates agy sends only once it works on a prompt, unlike session metadata.
 const ANTIGRAVITY_PROMPT_ACTIVITY: ReadonlySet<string> = new Set([
@@ -517,6 +519,7 @@ export function makeAntigravityAcpAdapterFlavor(
     // Antigravity can leave a prompt open without updates; long tools and approvals pause this.
     promptInactivityTimeout: "15 minutes",
     geminiPromptUsage: true,
+    promptCacheTtlMs: ANTIGRAVITY_PROMPT_CACHE_TTL_MS,
     ...(profileDirectory === undefined
       ? {}
       : {
