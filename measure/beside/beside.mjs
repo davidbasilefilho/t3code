@@ -3,7 +3,7 @@
 // account, no tokens), and lets them work. Memory is what the kernel counts for each process, compressed part included.
 //   AGENTS=6 agents, SECONDS_=120 measured, WARM=60 before it, DB=<statev2.sqlite> a copy of a real list (only numbers leave),
 //   VIEW=<thread id> the thread on screen, SHOT=<file.png> a picture of it, STEPS=<file.mjs> does something in
-//   the window first, CLIENT=<json> the settings of the window, KEEP=1 leaves the folder.
+//   the window first (its default export) and decides what the model answers (`model`), CLIENT=<json> the settings of the window, KEEP=1 leaves the folder.
 import { spawn, execFile, execFileSync } from "node:child_process"; import fs from "node:fs"; import http from "node:http"; import path from "node:path";
 import { promisify } from "node:util"; import { setTimeout as sleep } from "node:timers/promises";
 const app = path.resolve(process.argv[2]), out = process.argv[3];
@@ -19,16 +19,16 @@ const project = path.join(home, "project"); fs.mkdirSync(project);
 for (let i = 0; i < 60; i++) fs.writeFileSync(path.join(project, `file${i}.txt`), `line ${i} of a file that an agent reads\n`.repeat(400));
 for (const c of [["init", "-q", "-b", "main"], ["add", "."], ["-c", "user.email=t@example.com", "-c", "user.name=t", "commit", "-qm", "init"]]) execFileSync("git", c, { cwd: project });
 // The model: each agent reads files, runs commands with long output and writes, over and over.
-let calls = 0;
+let calls = 0; const steps = process.env.STEPS && (await import(path.resolve(process.env.STEPS))), custom = steps?.model;
 const api = http.createServer(async (req, res) => {
   let raw = ""; for await (const c of req) raw += c;
   if (req.url.includes("count_tokens")) return res.end('{"input_tokens":100}');
   if (!req.url.startsWith("/v1/messages")) { res.writeHead(404); return res.end("{}"); }
-  const body = JSON.parse(raw), usage = { input_tokens: 100, output_tokens: 1 }, m = { type: "message", role: "assistant", model: body.model, stop_sequence: null };
+  const body = JSON.parse(raw), usage = { input_tokens: custom?.tokens?.(body) ?? 100, output_tokens: 1 }, m = { type: "message", role: "assistant", model: body.model, stop_sequence: null };
   if (!body.stream) { res.setHeader("content-type", "application/json"); return res.end(JSON.stringify({ ...m, id: "t", content: [{ type: "text", text: "Title" }], stop_reason: "end_turn", usage })); }
   const agent = (body.tools?.length ?? 0) > 1, n = body.messages.filter((x) => x.role === "assistant").length, id = ++calls;
-  const step = !agent ? { text: "ok" } : n % 3 === 0 ? { tool: "Read", input: { file_path: path.join(project, `file${n % 60}.txt`) } }
-    : n % 3 === 1 ? { tool: "Bash", input: { description: "Work", command: `echo ${n} >> notes-${process.pid}.txt; head -c 20000 file${n % 60}.txt; sleep 1` } } : { text: "I looked at the file and wrote what I found in it. ".repeat(12), then: true };
+  const step = !agent ? { text: "ok" } : custom?.(body, n) ?? (n % 3 === 0 ? { tool: "Read", input: { file_path: path.join(project, `file${n % 60}.txt`) } }
+    : n % 3 === 1 ? { tool: "Bash", input: { description: "Work", command: `echo ${n} >> notes-${process.pid}.txt; head -c 20000 file${n % 60}.txt; sleep 1` } } : { text: "I looked at the file and wrote what I found in it. ".repeat(12), then: true });
   res.writeHead(200, { "content-type": "text/event-stream" });
   const ev = (type, d) => res.write(`event: ${type}\ndata: ${JSON.stringify({ type, ...d })}\n\n`);
   ev("message_start", { message: { ...m, id: `m${id}`, content: [], stop_reason: null, usage } }); let i = 0;
@@ -69,7 +69,7 @@ try {
   const page = async (method, params) => { const t = (await (await fetch(`http://${url}/json`)).json()).find((x) => x.type === "page"), ws = new WebSocket(t.webSocketDebuggerUrl); await new Promise((r) => (ws.onopen = r));
     const answer = new Promise((r) => (ws.onmessage = (e) => { const m = JSON.parse(e.data); if (m.id === 1) r(m.result); })); ws.send(JSON.stringify({ id: 1, method, params })); const a = await answer; ws.close(); return a; };
   if (process.env.VIEW) { const to = `/${read(path.join(data, "environment-id")).trim()}/${encodeURIComponent(process.env.VIEW)}`; await page("Runtime.evaluate", { expression: `location.hash.startsWith("#/") ? (location.hash = "#" + ${JSON.stringify(to)}) : (history.pushState({}, "", ${JSON.stringify(to)}), dispatchEvent(new PopStateEvent("popstate")))` }); await sleep(5000); }
-  if (process.env.STEPS) await (await import(path.resolve(process.env.STEPS))).default({ page, sleep, cli, data });
+  if (steps?.default) await steps.default({ page, sleep, cli, data, project });
   if (process.env.SHOT) fs.writeFileSync(process.env.SHOT, Buffer.from((await page("Page.captureScreenshot", { format: "png" })).data, "base64"));
   await sleep(WARM * 1000); const c0 = calls, first = snap(), t0 = Date.now(), mem = {}; let last = first;
   while (Date.now() - t0 < W * 1000) { await sleep(5000); last = snap(); for (const [k, o] of Object.entries(last)) (mem[k] ??= []).push([o.mb, o.n]); }
