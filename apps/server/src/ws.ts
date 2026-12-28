@@ -271,6 +271,7 @@ import * as ProviderMaintenanceRunner from "./provider/providerMaintenanceRunner
 import * as ProviderAuthService from "./provider/ProviderAuthService.ts";
 import * as ProviderInstallation from "./provider/providerInstallation.ts";
 import * as ScheduledUpdate from "./cloud/scheduledUpdate.ts";
+import * as SafeStop from "./safeStop.ts";
 import * as ServerSelfUpdate from "./cloud/selfUpdate.ts";
 import * as NpmRelease from "./cloud/npmRelease.ts";
 import * as RelayTracing from "./cloud/relayTracing.ts";
@@ -3552,6 +3553,7 @@ const layerWsRpc = (
         const providerAuth = yield* ProviderAuthService.ProviderAuthService;
         const providerInstallation = yield* ProviderInstallation.ProviderInstallation;
         const scheduledUpdate = yield* ScheduledUpdate.ScheduledServerUpdate;
+        const safeStop = yield* SafeStop.SafeStop;
         const npmRelease = yield* NpmRelease.NpmRelease;
         const config = yield* ServerConfig.ServerConfig;
         const storageCleanup = yield* StorageCleanup.StorageCleanup;
@@ -4395,6 +4397,9 @@ const layerWsRpc = (
             ServerSelfUpdate.updateProgressStream(scheduledUpdate, input),
           [WS_METHODS.serverGetScheduledUpdate]: () => scheduledUpdate.scheduled,
           [WS_METHODS.serverCancelScheduledUpdate]: () => scheduledUpdate.cancel,
+          [WS_METHODS.serverGetSafeStop]: () => safeStop.changes,
+          [WS_METHODS.serverStartSafeStop]: () => safeStop.start,
+          [WS_METHODS.serverCancelSafeStop]: () => safeStop.cancel,
           [WS_METHODS.serverCommitDesktopUpdate]: (input) =>
             scheduledUpdate.commitDesktopUpdate(input.requestId),
           [WS_METHODS.serverRunStorageCleanup]: () => storageCleanup.runNow,
@@ -5325,6 +5330,7 @@ export const layer = Layer.unwrap(
     const serverBrowser = yield* ServerBrowser.ServerBrowser;
     const refusedUpdates = yield* ServerSelfUpdate.RefusedUpdates;
     const scheduledUpdate = yield* ScheduledUpdate.ScheduledServerUpdate;
+    const safeStop = yield* SafeStop.SafeStop;
     const providerMaintenanceRunner = yield* ProviderMaintenanceRunner.ProviderMaintenanceRunner;
     const npmRelease = yield* NpmRelease.NpmRelease;
     const pullRequests = yield* PullRequestService.PullRequestService;
@@ -5371,6 +5377,7 @@ export const layer = Layer.unwrap(
                 Layer.mergeAll(
                   Layer.succeed(ServerSelfUpdate.RefusedUpdates, refusedUpdates),
                   Layer.succeed(ScheduledUpdate.ScheduledServerUpdate, scheduledUpdate),
+                  Layer.succeed(SafeStop.SafeStop, safeStop),
                 ),
               ),
               // Share server-lifetime PR caches so WS mutations invalidate every client's HTTP diffs.
