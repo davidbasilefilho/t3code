@@ -419,6 +419,7 @@ import {
   ProviderRuntimeModeLimitsInput,
   ProviderRuntimeModeLimitsResult,
   ServerRestartingError,
+  ServerSafeStop,
   ServerScheduledUpdate,
   ServerSelfUpdateError,
   ServerNpmRelease,
@@ -665,6 +666,9 @@ export const WS_METHODS = {
   serverCommitDesktopUpdate: "server.commitDesktopUpdate",
   serverGetScheduledUpdate: "server.getScheduledUpdate",
   serverCancelScheduledUpdate: "server.cancelScheduledUpdate",
+  serverGetSafeStop: "server.getSafeStop",
+  serverStartSafeStop: "server.startSafeStop",
+  serverCancelSafeStop: "server.cancelSafeStop",
   serverUpsertKeybinding: "server.upsertKeybinding",
   serverRemoveKeybinding: "server.removeKeybinding",
   serverRunStorageCleanup: "server.runStorageCleanup",
@@ -1048,6 +1052,23 @@ const WsServerGetScheduledUpdateRpc = Rpc.make(WS_METHODS.serverGetScheduledUpda
 const WsServerCancelScheduledUpdateRpc = Rpc.make(WS_METHODS.serverCancelScheduledUpdate, {
   payload: Schema.Struct({}),
   error: Schema.Union([ServerRestartingError, EnvironmentAuthorizationError]),
+});
+
+const WsServerGetSafeStopRpc = Rpc.make(WS_METHODS.serverGetSafeStop, {
+  payload: Schema.Struct({}),
+  success: Schema.NullOr(ServerSafeStop),
+  stream: true,
+  error: EnvironmentAuthorizationError,
+});
+
+const WsServerStartSafeStopRpc = Rpc.make(WS_METHODS.serverStartSafeStop, {
+  payload: Schema.Struct({}),
+  error: EnvironmentAuthorizationError,
+});
+
+const WsServerCancelSafeStopRpc = Rpc.make(WS_METHODS.serverCancelSafeStop, {
+  payload: Schema.Struct({}),
+  error: EnvironmentAuthorizationError,
 });
 
 const WsToolsListRpc = Rpc.make(WS_METHODS.toolsList, {
@@ -2879,6 +2900,9 @@ export const WsRpcGroup = RpcGroup.make(
   WsServerCommitDesktopUpdateRpc,
   WsServerGetScheduledUpdateRpc,
   WsServerCancelScheduledUpdateRpc,
+  WsServerGetSafeStopRpc,
+  WsServerStartSafeStopRpc,
+  WsServerCancelSafeStopRpc,
   WsServerUpsertKeybindingRpc,
   WsServerRemoveKeybindingRpc,
   WsServerRunStorageCleanupRpc,

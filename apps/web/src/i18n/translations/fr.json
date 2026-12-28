@@ -3094,6 +3094,8 @@
   "cb786d50180baabf": "Ouvrir l’utilisation",
   "43bf8f748f083289": "Activer la zone de travail suivante",
   "b67bb846c01caafa": "Activer la zone de travail précédente",
+  "d7a761b8fa39d7dd": "Arrêter les agents en toute sécurité",
+  "78331f78c2700ad7": "Laisser les agents continuer",
   "534ca1f3a56c84db": "Ouvrir les paramètres",
   "61baf378ec5ec79b": "Désépingler le projet",
   "518bcedca1107e81": "Épingler le projet",
@@ -3604,6 +3606,26 @@
   "f8eb9982a2ef2897": "Ouvrir une surface",
   "15c3625e1fb38d6f": "Faire défiler les onglets vers la gauche",
   "9d797b98df95cd23": "Faire défiler les onglets vers la droite",
+  "71be47450eed1402": "Impossible d’arrêter les agents",
+  "14c671371a859418": "Impossible de laisser les agents continuer",
+  "5c9e32e48bfaaa89": "Aucun agent ne lance de nouvelle commande.",
+  "81cf2a0e43b5a35d": [["threads", "plural", { "one": [["threads"], " agent termine sa commande. Laissez l’ordinateur allumé."], "other": [["threads"], " agents terminent leurs commandes. Laissez l’ordinateur allumé."] }]],
+  "1d1225bd4da0d74c": "Vous pouvez éteindre l’ordinateur. Les agents continuent à la réouverture de T3 Code.",
+  "6dda0f0fe18c6171": [
+    [
+      "backgroundTasks",
+      "plural",
+      {
+        "one": ["Vous pouvez éteindre l’ordinateur. Les agents continuent à la réouverture de T3 Code. ", ["backgroundTasks"], " commande en arrière-plan sera arrêtée."],
+        "other": ["Vous pouvez éteindre l’ordinateur. Les agents continuent à la réouverture de T3 Code. ", ["backgroundTasks"], " commandes en arrière-plan seront arrêtées."]
+      }
+    ]
+  ],
+  "abe0aad72189a388": "Avant d’éteindre l’ordinateur, laissez chaque agent terminer sa commande sans en lancer d’autre.",
+  "6458d91973a68559": "Agents arrêtés",
+  "d622ce60fae2fd66": "Arrêt des agents",
+  "1d5fed48df3443e6": "Arrêter en toute sécurité",
+  "d6f03b7273e2e348": "Laisser les agents continuer",
   "cf0a17d6b4b901cd": [["list", "select", { "other": "Vues de tickets enregistrées", "pullRequest": "Vues de pull requests enregistrées" }]],
   "faa750474945192c": [["list", "select", { "other": "Impossible d’enregistrer les vues de tickets", "pullRequest": "Impossible d’enregistrer les vues de PR" }]],
   "6cf8e3fc407b9cd7": "Le stockage local est indisponible ou plein. Réessayez après avoir libéré de l’espace ou autorisé le stockage.",
@@ -11534,6 +11556,7 @@
   "2446344cc0192553": "titres de fils générés gestion de versions contenu fournisseur par défaut",
   "d503b7b5c884e329": "titres de fils générés prompt style personnalisé nommage renommer régénérer",
   "4a586e2689f2d497": "à propos rechercher des mises à jour télécharger installer mettre à niveau version",
+  "f9e8b99aee772eff": "éteindre arrêter ordinateur alimentation redémarrer quitter pause agents commande",
   "44d8a71d6a8af6ff": "canal de publication stable latest nightly préversion",
   "57e546f4a6e5972e": "Commande t3",
   "53950e7deed2d40e": "cli terminal shell chemin installer ligne de commande",

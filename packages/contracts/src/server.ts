@@ -1845,6 +1845,17 @@ export const ServerScheduledUpdate = Schema.Struct({
 });
 export type ServerScheduledUpdate = typeof ServerScheduledUpdate.Type;
 
+/** The server starts no new agent command, so that the computer can be turned off. */
+export const ServerSafeStop = Schema.Struct({
+  /** No command runs any more. */
+  ready: Schema.Boolean,
+  /** Threads that still finish what they run. */
+  threads: NonNegativeInt,
+  /** Background commands, such as a dev server, that end when the computer goes down. */
+  backgroundTasks: NonNegativeInt,
+});
+export type ServerSafeStop = typeof ServerSafeStop.Type;
+
 export const DesktopUpdateCommitInput = Schema.Struct({
   requestId: TrimmedNonEmptyString,
 });
