@@ -748,6 +748,73 @@ describe("AntigravityAdapter compaction", () => {
         );
       }).pipe(Effect.provide(layerSession)),
   );
+
+  it.effect("reports tokenUsage with a 30-minute assumed cache expiry after usage_update", () =>
+    Effect.gen(function* () {
+      const startedAtMs = Date.parse("2026-12-28T20:00:00.000Z");
+      yield* TestClock.setTime(startedAtMs);
+      let emitUsage = true;
+      const adapter = yield* makeAntigravityAdapter({
+        instanceId: ProviderInstanceId.make("antigravity-usage-test"),
+        selfInvocation: yield* resolveSelfInvocation(),
+        withProcess: (_stop, task) => task,
+        defaultModel: Effect.undefined,
+        makeRuntime: (input) =>
+          Effect.gen(function* () {
+            const fake = yield* makeFakeAcpRuntime({
+              sessionId: SESSION_ID,
+              initializeResult: agyInit(),
+              configOptions: agyConfigOptions(),
+              modes: agyModes(),
+              models: agyModels(),
+              onStart: () => Effect.succeed(agyStartResult()),
+              onPrompt: (_payload, _options, ctrl) =>
+                emitUsage
+                  ? ctrl
+                      .emitSessionUpdate({
+                        sessionUpdate: "usage_update",
+                        used: 250_000,
+                        size: 1_048_576,
+                      })
+                      .pipe(Effect.as(END_TURN))
+                  : Effect.succeed(END_TURN),
+            });
+            return fake.attach(input);
+          }),
+      });
+      const harness = yield* AdapterHarness.open(adapter, {
+        model: "gemini-test-low",
+        runtimeMode: "full-access",
+      });
+      const thread = yield* harness.ensureThread();
+      const first = yield* thread.turn("First turn");
+      assert.equal(first.terminal.status, "completed");
+      const firstCompleted = harness
+        .eventsOf("provider_turn.updated")
+        .findLast((e) => e.providerTurn.status === "completed");
+      assert.deepEqual(firstCompleted?.providerTurn.tokenUsage, {
+        usedTokens: 250_000,
+        maxTokens: 1_048_576,
+        promptCacheTtlMs: 30 * 60_000,
+        promptCacheExpiresAt: "2026-12-28T20:30:00.000Z",
+        updatedAt: "2026-12-28T20:00:00.000Z",
+      });
+
+      emitUsage = false;
+      yield* TestClock.adjust("5 minutes");
+      const second = yield* thread.turn("Second turn without usage_update");
+      assert.equal(second.terminal.status, "completed");
+      const secondCompleted = harness
+        .eventsOf("provider_turn.updated")
+        .findLast(
+          (e) =>
+            e.providerTurn.status === "completed" &&
+            e.providerTurn.id !== firstCompleted?.providerTurn.id,
+        );
+      assert.isDefined(secondCompleted);
+      assert.isUndefined(secondCompleted?.providerTurn.tokenUsage);
+    }).pipe(Effect.provide(layerSession)),
+  );
 });
 
 describe("AntigravityAdapter profile MCP wait", () => {
