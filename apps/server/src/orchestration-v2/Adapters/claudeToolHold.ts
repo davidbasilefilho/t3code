@@ -1,3 +1,6 @@
+// oxlint-disable effecttsgo/node-builtin-import -- the hook must save a held call before it answers.
+import * as NodeFS from "node:fs";
+
 import type {
   CanUseTool,
   HookCallbackMatcher,
@@ -29,6 +32,8 @@ const WAITING_TOOLS: ReadonlySet<string> = new Set([
   "mcp__t3-code__request_secret",
 ]);
 
+export const isWaitingTool = (tool: string) => WAITING_TOOLS.has(tool);
+
 /** T3 Code's own tools, whose calls the server answers. */
 export const isT3Tool = (tool: string) => tool.startsWith("mcp__t3-code__");
 
@@ -45,7 +50,19 @@ export const make = () => {
   const held = new Map<string, { readonly call: ClaudeToolCall; readonly start: () => void }>();
   const listeners = new Set<() => void>();
   let holds = 0;
+  let shutdownHolds = 0;
   let stopping = false;
+  /** Calls a hold kept from starting, here or in the server before this one. */
+  let neverStarted = new Set<string>();
+  let savePath: string | undefined;
+  const save = () => {
+    if (savePath === undefined) return;
+    try {
+      // Renamed into place, because the computer may lose power at any moment from here.
+      NodeFS.writeFileSync(`${savePath}.pending`, JSON.stringify([...neverStarted]));
+      NodeFS.renameSync(`${savePath}.pending`, savePath);
+    } catch {}
+  };
   const changed = () => {
     for (const listener of listeners) listener();
   };
@@ -68,6 +85,7 @@ export const make = () => {
       const settle = () => {
         signal.removeEventListener("abort", settle);
         held.delete(id);
+        if (!(signal.aborted && stopping) && neverStarted.delete(id)) save();
         if (!signal.aborted) run();
         // The SDK aborts right before it tells Claude Code to end, which would record the call as
         // refused by the user. Killed, it leaves no result, and the resumed session reads the call
@@ -77,6 +95,8 @@ export const make = () => {
         resolve();
       };
       held.set(id, { call, start: settle });
+      neverStarted.add(id);
+      save();
       signal.addEventListener("abort", settle);
       if (signal.aborted) settle();
       changed();
@@ -159,6 +179,29 @@ export const make = () => {
     };
   };
 
+  const holdUntilClosed = (shutdown: boolean) =>
+    Effect.acquireRelease(
+      Effect.sync(() => {
+        const onStop = () => {
+          stopping = true;
+        };
+        process.on("SIGINT", onStop).on("SIGTERM", onStop);
+        if (holds === 0) neverStarted.clear();
+        holds += 1;
+        if (shutdown) shutdownHolds += 1;
+        return onStop;
+      }),
+      (onStop) =>
+        Effect.sync(() => {
+          process.off("SIGINT", onStop).off("SIGTERM", onStop);
+          // This scope also closes with the server, which must not start what it is about to cut.
+          if (stopping) return;
+          holds -= 1;
+          if (shutdown) shutdownHolds -= 1;
+          if (holds === 0) for (const { start } of Array.from(held.values())) start();
+        }),
+    );
+
   return {
     session,
     /** Calls that run now, and calls that wait for the hold to end. */
@@ -179,24 +222,19 @@ export const make = () => {
       { bufferSize: 1, strategy: "sliding" },
     ),
     /** Lets running calls finish and starts no other in any session until the scope closes. */
-    hold: Effect.acquireRelease(
-      Effect.sync(() => {
-        const onStop = () => {
-          stopping = true;
-        };
-        process.on("SIGINT", onStop).on("SIGTERM", onStop);
-        holds += 1;
-        return onStop;
-      }),
-      (onStop) =>
-        Effect.sync(() => {
-          process.off("SIGINT", onStop).off("SIGTERM", onStop);
-          // This scope also closes with the server, which must not start what it is about to cut.
-          if (stopping) return;
-          holds -= 1;
-          if (holds === 0) for (const { start } of Array.from(held.values())) start();
-        }),
-    ),
+    hold: holdUntilClosed(false),
+    /** `hold` before the computer goes down, which no agent outlives. */
+    holdForShutdown: holdUntilClosed(true),
+    isShutdownHeld: () => shutdownHolds > 0,
+    /** A hold kept this call from starting, so whatever ended it cut nothing. */
+    neverStarted: (id: string) => neverStarted.has(id),
+    /** Keeps `neverStarted` in this file for the next server, and reads what the last one left. */
+    saveTo: (path: string) => {
+      savePath = path;
+      try {
+        neverStarted = new Set(JSON.parse(NodeFS.readFileSync(path, "utf8")));
+      } catch {}
+    },
   };
 };
 
