@@ -205,6 +205,26 @@ jobs:
           timeout -k 10 5m xvfb-run -a node scripts/smoke-desktop-app.ts \
             --executable "$RUNNER_TEMP/squashfs-root/t3code" --artifacts-dir "$RUNNER_TEMP/opened"
 
+      # T3 Code refuses a database that holds a change it does not know. The one on my PC comes from a version built here, so
+      # a build that knows every change of the one before it opens it, and my PC has nothing to check.
+      - name: Opens the database of the version before
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          grep -a -o -E '[0-9]{3}_[A-Z][A-Za-z0-9]+-[A-Za-z0-9_-]{8}\.mjs' "$RUNNER_TEMP/squashfs-root/resources/app.asar" |
+            cut -d- -f1 | sort -u > "$RUNNER_TEMP/app/database-changes"
+          wc -l "$RUNNER_TEMP/app/database-changes"
+          before=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases" \
+            -q '.[] | select(.draft and (.tag_name | startswith("app-"))) | .assets[] | select(.name == "database-changes") | .id' |
+            sort -rn | sed -n 1p)
+          if [[ -z $before ]]; then echo 'The version before has no list.'; exit 0; fi
+          gh api "repos/$GITHUB_REPOSITORY/releases/assets/$before" -H 'Accept: application/octet-stream' > "$RUNNER_TEMP/before"
+          missing=$(comm -23 "$RUNNER_TEMP/before" "$RUNNER_TEMP/app/database-changes")
+          if [[ -n $missing ]]; then
+            echo "::error title=Does not open the database of the version before::${missing//$'\n'/ }"
+            exit 1
+          fi
+
       # A draft is visible only to whoever can write here. The app carries the original's name and icon, so it is never
       # published, nor kept as an artifact of this run, which anyone could download.
       - name: Keep it in a draft release
@@ -213,7 +233,7 @@ jobs:
           NAME: ${{ steps.name.outputs.name }}
         run: |
           gh release create "unchecked-$NAME" --draft --prerelease --title "unchecked-$NAME" --notes 'For my own PC. Not published.' \
-            -R "$GITHUB_REPOSITORY" "$RUNNER_TEMP"/app/*.AppImage "$RUNNER_TEMP/app/nightly-linux.yml"
+            -R "$GITHUB_REPOSITORY" "$RUNNER_TEMP"/app/*.AppImage "$RUNNER_TEMP/app/nightly-linux.yml" "$RUNNER_TEMP/app/database-changes"
 
   release:
     name: Release to my PC
@@ -227,7 +247,11 @@ jobs:
       NAME: ${{ needs.build.outputs.name }}
     steps:
       - name: Name the draft as checked
-        run: gh release edit "unchecked-$NAME" --draft --tag "app-$NAME" --title "app-$NAME" -R "$GITHUB_REPOSITORY"
+        # One built again takes the place of the first.
+        run: |
+          gh api --paginate "repos/$GITHUB_REPOSITORY/releases" -q '.[] | select(.draft and .tag_name == "app-\(env.NAME)") | .id' |
+            while read -r id; do gh api -X DELETE "repos/$GITHUB_REPOSITORY/releases/$id"; done
+          gh release edit "unchecked-$NAME" --draft --tag "app-$NAME" --title "app-$NAME" -R "$GITHUB_REPOSITORY"
 
       - name: Remove the older ones
         run: |

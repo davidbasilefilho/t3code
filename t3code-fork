@@ -275,10 +275,13 @@ download() {
   out=$home/builds/$version-${commit:0:12}
   if [[ ! -x $out/T3-Code.AppImage ]]; then
     rm -rf "$out.tmp"
-    gh release download "$tag" -R "$me/t3code" --dir "$out.tmp" >&2
+    gh release download "$tag" -R "$me/t3code" --dir "$out.tmp" >&2 || {
+      echo "O GitHub não tem um aplicativo pronto de ${commit:0:12}, então não há o que instalar." >&2
+      return 1
+    }
     mv "$out.tmp"/*.AppImage "$out.tmp/T3-Code.AppImage"
     sum=$(sed -n 's/^sha512: //p' "$out.tmp/nightly-linux.yml" | base64 -d | od -An -v -tx1 | tr -d ' \n')
-    sha512sum --quiet -c - <<<"$sum  $out.tmp/T3-Code.AppImage" >&2
+    sha512sum --quiet -c - <<<"$sum  $out.tmp/T3-Code.AppImage" >&2 || return 1
     chmod +x "$out.tmp/T3-Code.AppImage"
     rm -rf "$out"
     mv "$out.tmp" "$out"
@@ -303,7 +306,7 @@ is_mine() { [[ -x $1 && $(read_app "$1" resources/app-update.yml) == *'url: http
 newer() { [[ -n $1 && $1 != "$2" && $(printf '%s\n' "$1" "$2" | sort -V | tail -n 1) == "$1" ]]; }
 
 # opens_database <app file>: whether it knows the last change made to the database. T3 Code refuses one from a newer version,
-# and then the app does not open at all.
+# and then the app does not open at all. Only for the way back to the original's build: GitHub checks mine before they get here.
 opens_database() {
   local last
   [[ -e $data/statev2.sqlite ]] || return 0
@@ -326,8 +329,8 @@ publish() {
   manifest=$(dirname "$1")/nightly-linux.yml
   name=$(sed -n 's/^path: //p' "$manifest")
   [[ -n $name ]]
-  newer "$(version_of "$1")" "$(version_of "$app")" && opens_database "$1" || {
-    echo "$1 não é mais nova que a instalada ou não abre o banco, então não vai para a oferta." >&2
+  newer "$(version_of "$1")" "$(version_of "$app")" || {
+    echo "$1 não é mais nova que a instalada, então não vai para a oferta." >&2
     return 1
   }
   save_data
@@ -532,11 +535,7 @@ resume() {
 swap() {
   local saved file version opened
   while pgrep -f 'versions/.*/pengvin [t]itle' >/dev/null; do sleep 20; done
-  # An app that cannot open the database would leave T3 Code closed.
-  opens_database "$1" || {
-    tell "A versão $(version_of "$1") não abre o seu banco de dados, que é de uma versão mais nova. Não troquei nada."
-    return 1
-  }
+  [[ -x $1 ]] || { echo "Não achei $1, então nada foi trocado." >&2; return 1; }
   saved=$home/backups/$(date +%Y%m%d-%H%M%S)
   mkdir -p "$saved"
   chmod 700 "$home/backups"
@@ -621,7 +620,7 @@ away() {
 
 # idle: restarts into the nightly the app offers while no thread works and nothing heavy runs, so an update needs no click.
 # Threads that go on through the restart do not hold it, and then it waits until I am away instead.
-# Only into a newer one that opens the database, only when the app is one of mine, and not into one that already failed to open.
+# Only into a newer one, only when the app is one of mine, and not into one that already failed to open.
 idle() {
   local offered=$home/feed/nightly-linux.yml version file
   [[ -f $offered && ! -e $home/hold-build ]] && is_mine "$app" || return 0
@@ -631,7 +630,7 @@ idle() {
   pc_busy && return 0
   if threads_working; then away && keeps_agents || return 0; fi
   for file in "$home/builds/$version"-*/T3-Code.AppImage; do
-    [[ $file -ef $home/feed/$(sed -n 's/^path: //p' "$offered") ]] && opens_database "$file" || continue
+    [[ $file -ef $home/feed/$(sed -n 's/^path: //p' "$offered") ]] || continue
     restart_into "$file"
   done
 }
@@ -660,6 +659,8 @@ news)
 idle) idle ;;
 download) download ;;
 install)
+  # What GitHub built last, not what the last round of the timer saw.
+  take
   file=$(download)
   # The way back is ready before the way in.
   official nightly >/dev/null
@@ -668,6 +669,10 @@ install)
 official)
   file=$(official "${2:-nightly}")
   [[ ${3:-} != --download-only ]] || exit 0
+  opens_database "$file" || {
+    echo 'A versão original não abre o seu banco de dados, que é de uma versão mais nova. Não troquei nada.' >&2
+    exit 1
+  }
   restart_into "$file"
   ;;
 swap) swap "$2" ;;
