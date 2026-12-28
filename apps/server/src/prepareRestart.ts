@@ -54,6 +54,7 @@ export const PrepareRestartStatus = Schema.Struct({
   atRisk: Schema.Array(Schema.String),
 });
 export type PrepareRestartStatus = typeof PrepareRestartStatus.Type;
+const sameStatus = Schema.toEquivalence(PrepareRestartStatus);
 
 // With TOOL_HOLD_LIMIT it stays under the time Claude Code gives a held call.
 const MAX_HOLD_AFTER_READY_MS = Duration.toMillis("30 minutes");
@@ -108,6 +109,8 @@ export const make = Effect.fn("prepareRestart.make")(function* () {
     const settings = yield* serverSettings.getSettings;
     const now = yield* DateTime.now;
     const running: string[] = [];
+    const finishing = new Set<string>();
+    let backgroundTasks = 0;
     const atRisk: AtRisk[] = [];
     const threadIds = new Set([
       ...blocked.map(({ threadId }) => threadId),
@@ -115,7 +118,13 @@ export const make = Effect.fn("prepareRestart.make")(function* () {
       ...calls.map(({ threadId }) => threadId),
     ]);
     const blockedIds = new Set(blocked.map(({ threadId }) => threadId));
+    // This server has not taken over the agents that outlived the last one, so it cannot hold them.
+    for (const id of toolHold.isShutdownHeld() ? (holders?.heldThreads() ?? []) : []) {
+      running.push("an agent is still reconnecting");
+      finishing.add(id);
+    }
     for (const id of threadIds) {
+      const earlier = running.length;
       const threadId = ThreadId.make(id);
       const outlives = holders?.isHeld(id) === true && !blockedIds.has(id);
       // Its agent outlives the server. Only a call this server answers would be cut.
@@ -139,6 +148,7 @@ export const make = Effect.fn("prepareRestart.make")(function* () {
       for (const task of tasks) {
         const work = cancelledRosterTaskWork(task);
         const subagent = work.kind === "subagent";
+        if (!subagent) backgroundTasks += 1;
         risks.push({
           text: `has a ${subagent ? "subagent" : `background ${work.kind}`}: ${work.label}`,
           stuck: subagent && subagentHeld,
@@ -193,34 +203,29 @@ export const make = Effect.fn("prepareRestart.make")(function* () {
           }
         }
       }
+      if (running.length > earlier) finishing.add(id);
       atRisk.push(...risks.map(({ text, stuck }) => ({ text: `${name} ${text}`, stuck })));
     }
-    return { running, atRisk };
+    return { running, atRisk, threads: finishing.size, backgroundTasks };
   }).pipe(Effect.provideService(SqlClient.SqlClient, sql));
 
   /**
-   * Holds every new Claude tool call and reports what a restart would still cut off, ending with
-   * `ready` or `gave-up`. The hold ends with the stream, or `holdMs` after `ready`.
+   * Holds every new Claude tool call until `hold` closes and reports what stopping would still cut
+   * off, ending with `ready` or `gave-up`.
    */
-  const prepare = (input: typeof PrepareRestartInput.Type) =>
+  const settle = (
+    input: Pick<typeof PrepareRestartInput.Type, "waitMs" | "readyAnyway">,
+    toolCalls: typeof toolHold.hold,
+    hold: Scope.Closeable,
+  ) =>
     Stream.unwrap(
       Effect.gen(function* () {
-        let ready = false;
-        const hold = yield* Effect.acquireRelease(Scope.make(), (scope, exit) =>
-          ready
-            ? // The server stopping interrupts this sleep, so it never starts a call it would cut.
-              Effect.sleep(Math.min(input.holdMs, MAX_HOLD_AFTER_READY_MS)).pipe(
-                Effect.andThen(Scope.close(scope, exit)),
-                Effect.forkIn(serverScope),
-              )
-            : Scope.close(scope, exit),
-        );
-        yield* toolHold.hold.pipe(Scope.provide(hold));
+        yield* toolCalls.pipe(Scope.provide(hold));
         let overdue = false;
         let expired = false;
 
         const look = Effect.gen(function* () {
-          const { running, atRisk } = yield* survey;
+          const { running, atRisk, threads, backgroundTasks } = yield* survey;
           let state: PrepareRestartStatus["state"] = "waiting";
           if (
             running.length === 0 &&
@@ -236,7 +241,13 @@ export const make = Effect.fn("prepareRestart.make")(function* () {
           ) {
             state = "gave-up";
           }
-          return { state, running, atRisk: atRisk.map(({ text }) => text) };
+          return {
+            state,
+            running,
+            atRisk: atRisk.map(({ text }) => text),
+            threads,
+            backgroundTasks,
+          };
         });
 
         const check = Effect.gen(function* () {
@@ -250,10 +261,7 @@ export const make = Effect.fn("prepareRestart.make")(function* () {
               Effect.timeoutOption("1 second"),
             );
             const settled = yield* look;
-            if (Option.isSome(paused) && settled.state === "ready") {
-              ready = true;
-              return settled;
-            }
+            if (Option.isSome(paused) && settled.state === "ready") return settled;
             yield* Scope.close(gate, Exit.void);
             yield* Effect.sleep("1 second");
           }
@@ -278,12 +286,35 @@ export const make = Effect.fn("prepareRestart.make")(function* () {
         ).pipe(
           Stream.buffer({ capacity: 1, strategy: "sliding" }),
           Stream.mapEffect(() => check),
-          Stream.changesWith(Schema.toEquivalence(PrepareRestartStatus)),
+          Stream.changesWith((before, after) => sameStatus(before, after)),
           Stream.takeUntil(({ state }) => state !== "waiting"),
         );
       }),
     );
-  return { prepare };
+
+  /** `settle` for a restart. The hold ends with the stream, or `holdMs` after `ready`. */
+  const prepare = (input: typeof PrepareRestartInput.Type) =>
+    Stream.unwrap(
+      Effect.gen(function* () {
+        let ready = false;
+        const hold = yield* Effect.acquireRelease(Scope.make(), (scope, exit) =>
+          ready
+            ? // The server stopping interrupts this sleep, so it never starts a call it would cut.
+              Effect.sleep(Math.min(input.holdMs, MAX_HOLD_AFTER_READY_MS)).pipe(
+                Effect.andThen(Scope.close(scope, exit)),
+                Effect.forkIn(serverScope),
+              )
+            : Scope.close(scope, exit),
+        );
+        return settle(input, toolHold.hold, hold).pipe(
+          Stream.map(({ state, running, atRisk }) => {
+            ready = state === "ready";
+            return { state, running, atRisk };
+          }),
+        );
+      }),
+    );
+  return { prepare, settle };
 });
 
 const encodeStatus = Schema.encodeEffect(Schema.fromJsonString(PrepareRestartStatus));

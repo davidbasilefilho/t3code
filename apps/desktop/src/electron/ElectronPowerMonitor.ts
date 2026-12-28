@@ -19,6 +19,10 @@ export class ElectronPowerMonitor extends Context.Service<
       eventName: "lock-screen" | "unlock-screen" | "on-ac" | "on-battery" | "suspend" | "resume",
       listener: () => void,
     ) => Effect.Effect<void, never, Scope.Scope>;
+    /** Linux and macOS. `preventDefault` delays the shutdown until the app quits. */
+    readonly onShutdown: (
+      listener: (event: Electron.Event) => void,
+    ) => Effect.Effect<void, never, Scope.Scope>;
     readonly onThermalStateChange: (
       listener: (state: ElectronThermalState) => void,
     ) => Effect.Effect<void, never, Scope.Scope>;
@@ -36,6 +40,17 @@ const onSimpleEvent: ElectronPowerMonitor["Service"]["onSimpleEvent"] = (eventNa
     () =>
       Effect.sync(() => {
         Electron.powerMonitor.removeListener(eventName as any, listener as any);
+      }),
+  ).pipe(Effect.asVoid);
+
+const onShutdown: ElectronPowerMonitor["Service"]["onShutdown"] = (listener) =>
+  Effect.acquireRelease(
+    Effect.sync(() => {
+      Electron.powerMonitor.on("shutdown", listener as any);
+    }),
+    () =>
+      Effect.sync(() => {
+        Electron.powerMonitor.removeListener("shutdown", listener as any);
       }),
   ).pipe(Effect.asVoid);
 
@@ -86,6 +101,7 @@ export const make = ElectronPowerMonitor.of({
   ),
   getCurrentThermalState: Effect.sync(() => Electron.powerMonitor.getCurrentThermalState()),
   onSimpleEvent,
+  onShutdown,
   onThermalStateChange,
   onSpeedLimitChange,
 });

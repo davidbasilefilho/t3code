@@ -3582,6 +3582,8 @@
   "f870e34a14ad3a3c": "Otwórz Wrapped 2026",
   "43bf8f748f083289": "Przejdź do następnego obszaru workspace",
   "b67bb846c01caafa": "Przejdź do poprzedniego obszaru workspace",
+  "d7a761b8fa39d7dd": "Bezpiecznie zatrzymaj agentów",
+  "78331f78c2700ad7": "Pozwól agentom kontynuować",
   "534ca1f3a56c84db": "Otwórz ustawienia",
   "61baf378ec5ec79b": "Odepnij projekt",
   "518bcedca1107e81": "Przypnij projekt",
@@ -4118,6 +4120,39 @@
   "f8eb9982a2ef2897": "Otwórz powierzchnię",
   "15c3625e1fb38d6f": "Przewiń karty w lewo",
   "9d797b98df95cd23": "Przewiń karty w prawo",
+  "71be47450eed1402": "Nie udało się zatrzymać agentów",
+  "14c671371a859418": "Nie udało się wznowić agentów",
+  "5c9e32e48bfaaa89": "Żaden agent nie zaczyna nowego polecenia.",
+  "81cf2a0e43b5a35d": [
+    [
+      "threads",
+      "plural",
+      {
+        "few": [["threads"], " agenci kończą swoje polecenia. Nie wyłączaj komputera."],
+        "many": [["threads"], " agentów kończy swoje polecenia. Nie wyłączaj komputera."],
+        "one": [["threads"], " agent kończy swoje polecenie. Nie wyłączaj komputera."],
+        "other": [["threads"], " agenta kończy swoje polecenia. Nie wyłączaj komputera."]
+      }
+    ]
+  ],
+  "1d1225bd4da0d74c": "Możesz wyłączyć komputer. Agenci będą kontynuować po ponownym otwarciu T3 Code.",
+  "6dda0f0fe18c6171": [
+    [
+      "backgroundTasks",
+      "plural",
+      {
+        "few": ["Możesz wyłączyć komputer. Agenci będą kontynuować po ponownym otwarciu T3 Code. ", ["backgroundTasks"], " polecenia w tle zostaną zakończone."],
+        "many": ["Możesz wyłączyć komputer. Agenci będą kontynuować po ponownym otwarciu T3 Code. ", ["backgroundTasks"], " poleceń w tle zostanie zakończonych."],
+        "one": ["Możesz wyłączyć komputer. Agenci będą kontynuować po ponownym otwarciu T3 Code. ", ["backgroundTasks"], " polecenie w tle zostanie zakończone."],
+        "other": ["Możesz wyłączyć komputer. Agenci będą kontynuować po ponownym otwarciu T3 Code. ", ["backgroundTasks"], " polecenia w tle zostanie zakończone."]
+      }
+    ]
+  ],
+  "abe0aad72189a388": "Zanim wyłączysz komputer, pozwól każdemu agentowi dokończyć polecenie bez zaczynania następnego.",
+  "6458d91973a68559": "Agenci zatrzymani",
+  "d622ce60fae2fd66": "Zatrzymywanie agentów",
+  "1d5fed48df3443e6": "Zatrzymaj bezpiecznie",
+  "d6f03b7273e2e348": "Pozwól agentom kontynuować",
   "cf0a17d6b4b901cd": [["list", "select", { "other": "Zapisane widoki zgłoszeń", "pullRequest": "Zapisane widoki pull requestów" }]],
   "faa750474945192c": [["list", "select", { "other": "Nie udało się zapisać widoków zgłoszeń", "pullRequest": "Nie udało się zapisać widoków PR" }]],
   "6cf8e3fc407b9cd7": "Lokalny magazyn jest niedostępny lub pełny. Spróbuj ponownie po zwolnieniu miejsca lub zezwoleniu na przechowywanie.",
@@ -12473,6 +12508,7 @@
   "2446344cc0192553": "generowane tytuły wątków kontrola wersji treść domyślny dostawca",
   "d503b7b5c884e329": "generowane tytuły wątków prompt własny styl nazewnictwo zmień nazwę wygeneruj ponownie",
   "4a586e2689f2d497": "o programie sprawdź aktualizacje pobierz zainstaluj uaktualnij wydanie",
+  "f9e8b99aee772eff": "wyłączyć komputer zasilanie restart zamknąć wstrzymać agenci polecenie",
   "44d8a71d6a8af6ff": "kanał wydań stable najnowszy nightly przedpremierowy",
   "57e546f4a6e5972e": "komenda t3",
   "53950e7deed2d40e": "cli terminal shell ścieżka instalacja wiersz poleceń",
