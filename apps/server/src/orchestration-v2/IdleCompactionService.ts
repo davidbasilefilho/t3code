@@ -33,9 +33,10 @@ function nextRunInThreadMs(task: ScheduledTask, threadId: ThreadId): number | nu
 }
 
 /**
- * Sends `/compact` to an idle Claude thread shortly before its prompt cache expires, or right
- * away after a scheduled run when the next task to continue it runs after expiry (Codex's cache
- * never expires). Timers live in memory, so a restart skips compactions still waiting.
+ * Sends `/compact` to an idle thread shortly before its prompt cache expires, or right away
+ * after a scheduled run when the next task to continue it runs after expiry. Only adapters that
+ * report `promptCacheExpiresAt` open a window. Timers live in memory, so a restart skips
+ * compactions still waiting.
  */
 export const make = Effect.gen(function* () {
   const orchestrator = yield* Orchestrator.OrchestratorV2;
@@ -77,12 +78,8 @@ export const make = Effect.gen(function* () {
       while (true) {
         const current = yield* settings.getSettings;
         const thread = yield* projections.getThread(threadId);
-        const claudeInstance = Object.hasOwn(current.providerInstances, thread.providerInstanceId)
-          ? current.providerInstances[thread.providerInstanceId]?.driver === "claudeAgent"
-          : thread.providerInstanceId === "claudeAgent";
         const mode = resolveIdleCompaction(current, thread.providerInstanceId);
         if (
-          !claudeInstance ||
           mode === "off" ||
           !resolveProjectProviderInstanceEnabled(
             current,
