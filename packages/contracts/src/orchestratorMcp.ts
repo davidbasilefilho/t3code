@@ -147,12 +147,11 @@ export const OrchestratorMcpTarget = Schema.Struct({
         "Linked environment to run in. Provider and model default to yours; others come from `orchestrator_capabilities` with this `environmentId`.",
     }),
   ),
-  projectId: Schema.optional(
-    ProjectId.annotate({
-      description:
-        "With `environmentId`: its project to run in. Default: the one with this project's repository.",
-    }),
-  ),
+  // On the optional: the published schema drops a description set on an id.
+  projectId: Schema.optional(ProjectId).annotate({
+    description:
+      "Project the work belongs to, from `t3_project_list`. The child starts in its folder. Default: this project, or with `environmentId` the one with this project's repository.",
+  }),
 });
 export type OrchestratorMcpTarget = typeof OrchestratorMcpTarget.Type;
 
