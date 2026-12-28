@@ -9,12 +9,13 @@
 # patched/nightly is what I run. It sits on a published version because T3 Code refuses a database
 # newer than itself, so the official version with the same base can always open mine. A patch leaves once the nightly holds its
 # pull request, mine or someone else's, or the commit `solved` names. One that no longer fits is left out with a warning, and
-# the nightly waits until it fits again. t3code-fork.timer runs `news`.
+# the nightly waits until it fits again. GitHub Actions runs `sync` (.github/workflows/nightly.yml), and tests and builds what
+# it made. This PC only takes the result: t3code-fork.timer runs `news`.
 #
-#   t3code-fork sync      follow the original, compose and publish the branches
+#   t3code-fork sync      follow the original, compose and publish the branches. By hand only to try a patch
 #   t3code-fork download  fetch the app GitHub Actions built from patched/nightly, without touching the installed one
 #   t3code-fork install   download it, then restart T3 Code into it
-#   t3code-fork news      what the timer runs: sync, download a new nightly once it is built, and offer it in the app
+#   t3code-fork news      what the timer runs: download a new nightly once GitHub built it, and offer it in the app
 #   t3code-fork idle      what the second timer runs: install the nightly on offer once no thread works
 #   t3code-fork official [nightly|stable]  the way back: restart T3 Code into the original's build of the same version
 #
@@ -26,6 +27,7 @@ home=$HOME/.local/share/t3code-fork
 repo=$HOME/dev/t3code
 tool=$(dirname "$(readlink -f "$0")")
 export GIT_TERMINAL_PROMPT=0
+me=davidbasilefilho
 g() { git -C "$repo" "$@"; }
 
 # What only serves the company behind the original: its CI, releases, stores, previews and paid review bots. My branches
@@ -38,27 +40,24 @@ company=(.github .macroscope .coderabbit.config.ts .vercelignore packaging/aur '
 base_of() { g merge-base "$1" refs/remotes/upstream/main; }
 
 # commit_step <tree> <parent> <branch> <base>: one commit per patch, with the title and author of the branch's first own
-# commit, not of a merge that only kept it up to date. git branch --edit-description gives it another title.
+# commit, not of a merge that only kept it up to date. The file `titles` gives it another one.
 commit_step() {
   local tree=$1 parent=$2 branch=$3 first subject
   first=$(g rev-list --reverse --no-merges "$4..$branch" --not refs/remotes/upstream/main | sed -n 1p)
   first=${first:-$(g rev-parse "$branch")}
-  subject=$(g config --get "branch.$branch.description" | sed -n 1p) || :
+  subject=$(g show refs/heads/fork/sync:titles 2>/dev/null | sed -n "s|^$branch ||p") || :
   subject=${subject:-$(g show -s --format=%s "$first")}
   GIT_AUTHOR_NAME=$(g show -s --format=%an "$first") GIT_AUTHOR_EMAIL=$(g show -s --format=%ae "$first") \
     GIT_AUTHOR_DATE=$(g show -s --format=%aI "$first") GIT_COMMITTER_DATE=$(g show -s --format=%cI "$branch") \
     git -C "$repo" -c commit.gpgsign=false commit-tree "$tree" -p "$parent" -m "$subject" -m "From $branch"
 }
 
-# prune <commit> <channel>: prints the commit's tree without the company's files, and with my checks on nightly.
+# prune <commit>: prints the commit's tree without the company's files.
 prune() {
-  local index=$home/prune.index checks
+  local index=$home/prune.index
   rm -f "$index"
   GIT_INDEX_FILE=$index g read-tree "$1"
   GIT_INDEX_FILE=$index g ls-files -z -- "${company[@]}" | GIT_INDEX_FILE=$index g update-index -z --force-remove --stdin
-  if [[ $2 == nightly ]] && checks=$(g rev-parse -q --verify refs/heads/fork/sync:checks.yml); then
-    GIT_INDEX_FILE=$index g update-index --add --cacheinfo "100644,$checks,.github/workflows/patched-nightly.yml"
-  fi
   GIT_INDEX_FILE=$index g write-tree
   rm -f "$index"
 }
@@ -66,7 +65,7 @@ prune() {
 # My own pull requests the original merged, one "<number> <branch>" a line.
 my_merged=
 read_my_merged() {
-  my_merged=$(gh pr list -R pingdotgg/t3code --author @me --state merged --limit 100 --json number,headRefName \
+  my_merged=$(gh pr list -R pingdotgg/t3code --author "$me" --state merged --limit 100 --json number,headRefName \
     -q '.[] | "\(.number) \(.headRefName)"')
 }
 
@@ -117,7 +116,7 @@ compose() {
       out+=("$branch")
     fi
   done < <(g for-each-ref --sort=refname --format='%(refname:short)' refs/heads/mine/)
-  tree=$(prune "$now" "$channel")
+  tree=$(prune "$now")
   now=$(GIT_COMMITTER_DATE=$(g show -s --format=%cI "$now") GIT_AUTHOR_DATE=$(g show -s --format=%cI "$now") \
     git -C "$repo" -c commit.gpgsign=false commit-tree "$tree" -p "$now" -m "chore: leave out the original's CI, releases and review bots")
   last=$(g rev-parse -q --verify "refs/heads/patched/$channel") || last=
@@ -157,6 +156,8 @@ fetch_release() {
   echo "${tag#v}" >"$home/$1-version"
 }
 
+fetch_stable() { fetch_release stable 'select(.isPrerelease | not)' '^v[0-9.]+$'; }
+
 # Right after the PC starts, the timer comes before the network.
 online() {
   local i
@@ -192,7 +193,7 @@ sync() {
   g fetch -q --no-tags upstream '+refs/heads/main:refs/remotes/upstream/main'
   g fetch -q --no-tags origin '+refs/heads/*:refs/remotes/origin/*'
   follow_fork
-  fetch_release stable 'select(.isPrerelease | not)' '^v[0-9.]+$' || return
+  fetch_stable || return
   fetch_release nightly 'select(.tagName | contains("-nightly."))' '^v[0-9.]+-nightly\.[0-9.]+$' || return
   # The checkout may have main open, so it moves the work tree along when it is clean.
   if [[ $(g branch --show-current) == main ]]; then
@@ -214,8 +215,30 @@ sync() {
     fi
     push+=("refs/heads/$branch:refs/heads/$branch")
   done < <(g for-each-ref --format='%(refname:short)' refs/heads/main refs/heads/stable refs/heads/nightly refs/heads/mine/ refs/heads/patched/ refs/heads/fork/)
-  ((${#push[@]} == 0)) || g push -q origin "${push[@]}"
+  if ((${#push[@]})); then
+    g push -q origin "${push[@]}"
+    # GitHub tests and builds it now instead of on its next round.
+    [[ -n ${GITHUB_ACTIONS:-} ]] || gh workflow run nightly.yml -R "$me/t3code" >&2 || :
+  fi
   return "$code"
+}
+
+# take: brings what GitHub composed. The message of its last commit says which version it is and what was left out.
+take() {
+  local channel message left
+  g fetch -q --no-tags origin '+refs/heads/*:refs/remotes/origin/*'
+  follow_fork
+  for channel in stable nightly; do g update-ref "refs/heads/$channel" "refs/remotes/origin/$channel"; done
+  if [[ $(g branch --show-current) == main ]]; then
+    g merge -q --ff-only refs/remotes/origin/main || :
+  else
+    g fetch -q . refs/remotes/origin/main:refs/heads/main || :
+  fi
+  message=$(g show -s --format=%B refs/heads/patched/nightly)
+  sed -n 's/^Version: //p' <<<"$message" >"$home/nightly-version"
+  left=$(sed -n 's/^Left out by a conflict: //p' <<<"$message")
+  if [[ $left == none ]]; then left=; fi
+  tr ' ' '\n' <<<"$left" >"$home/nightly-left-out"
 }
 
 # tell <text>: a notification that waits for me. A normal one leaves the screen after 16 seconds.
@@ -249,7 +272,7 @@ download() {
   out=$home/builds/$version-${commit:0:12}
   if [[ ! -x $out/T3-Code.AppImage ]]; then
     rm -rf "$out.tmp"
-    gh release download "$tag" -R davidbasilefilho/t3code --dir "$out.tmp" >&2
+    gh release download "$tag" -R "$me/t3code" --dir "$out.tmp" >&2
     mv "$out.tmp"/*.AppImage "$out.tmp/T3-Code.AppImage"
     sum=$(sed -n 's/^sha512: //p' "$out.tmp/nightly-linux.yml" | base64 -d | od -An -v -tx1 | tr -d ' \n')
     sha512sum --quiet -c - <<<"$sum  $out.tmp/T3-Code.AppImage" >&2
@@ -260,6 +283,39 @@ download() {
   echo "$out/T3-Code.AppImage"
 }
 
+# read_app <app file> <path inside>: prints one file of the app without starting it.
+read_app() {
+  local dir
+  dir=$(mktemp -d "$home/tmp.XXXXXX")
+  (cd "$dir" && "$1" --appimage-extract "$2" >/dev/null 2>&1) || :
+  cat "$dir"/squashfs-root/$2 2>/dev/null || :
+  rm -rf "$dir"
+}
+version_of() { read_app "$1" '*.desktop' | sed -n 's/^X-AppImage-Version=//p'; }
+
+# Whether an app is one of mine. Mine looks for updates on this PC, and the original's on GitHub. An original that is
+# installed was put there on purpose, so nothing here replaces it by itself.
+is_mine() { [[ -x $1 && $(read_app "$1" resources/app-update.yml) == *'url: http://localhost:37733'* ]]; }
+
+newer() { [[ -n $1 && $1 != "$2" && $(printf '%s\n' "$1" "$2" | sort -V | tail -n 1) == "$1" ]]; }
+
+# opens_database <app file>: whether it knows the last change made to the database. T3 Code refuses one from a newer version,
+# and then the app does not open at all.
+opens_database() {
+  local last
+  [[ -e $data/statev2.sqlite ]] || return 0
+  last=$(sqlite3 "file:$data/statev2.sqlite?mode=ro" ".timeout 10000" \
+    "SELECT migration_id || '_' || name FROM effect_sql_migrations ORDER BY migration_id DESC LIMIT 1") && [[ -n $last ]] || return 1
+  read_app "$1" resources/app.asar | grep -a -F -c -- "$last-" >/dev/null
+}
+
+# withdraw: takes back an offer the installed app does not need, so an older version never waits there.
+withdraw() {
+  local offered
+  offered=$(sed -n 's/^version: //p' "$home/feed/nightly-linux.yml" 2>/dev/null) || return 0
+  newer "$offered" "$(version_of "$app")" || rm -f "$home/feed/nightly-linux.yml" "$home"/feed/*.AppImage
+}
+
 # publish <built app> <release notes>: puts it where the app looks for updates, which it does every hour. The app then shows
 # it, downloads it and restarts into it once the threads finished.
 publish() {
@@ -267,6 +323,10 @@ publish() {
   manifest=$(dirname "$1")/nightly-linux.yml
   name=$(sed -n 's/^path: //p' "$manifest")
   [[ -n $name ]]
+  newer "$(version_of "$1")" "$(version_of "$app")" && opens_database "$1" || {
+    echo "$1 não é mais nova que a instalada ou não abre o banco, então não vai para a oferta." >&2
+    return 1
+  }
   save_data
   mkdir -p "$feed"
   ln -f "$1" "$feed/$name"
@@ -297,25 +357,18 @@ save_data() {
   keep_newest "$home/backups" 'offer-*' 2
 }
 
-# note_installed: the app may have updated itself since the last round.
-note_installed() {
-  local offered=$home/feed/nightly-linux.yml
-  [[ -f $offered && $app -nt $home/installed-version ]] || return 0
-  ! cmp -s "$app" "$home/feed/$(sed -n 's/^path: //p' "$offered")" ||
-    sed -n 's/^version: //p' "$offered" >"$home/installed-version"
-}
-
-# news: once it passed its checks, builds the nightly the last sync brought, at most every three hours, and offers it in the
-# app, which shows it until it is installed.
+# news: downloads the nightly `take` brought, once it passed its checks on GitHub, and offers it in the app, which shows it
+# until it is installed.
 news() {
   local file version left checks
-  note_installed
+  is_mine "$app" || return 0
+  withdraw
   version=$(<"$home/nightly-version")
   file=$home/builds/$(<"$home/nightly-version")-$(g rev-parse --short=12 refs/heads/patched/nightly)/T3-Code.AppImage
   # Built but not on offer means the PC went down in between.
   [[ ! -f $file || ! -f $home/feed/nightly-linux.yml ||
     ! $file -ef $home/feed/$(sed -n 's/^path: //p' "$home/feed/nightly-linux.yml") ]] || return 0
-  [[ $(<"$home/nightly-version") != "$(cat "$home/installed-version" 2>/dev/null)" ]] || return 0
+  newer "$version" "$(version_of "$app")" || return 0
   # It installs itself once the PC is idle, and I would lose what these patches do, the careful restart among them.
   left=$(paste -sd ' ' "$home/nightly-left-out")
   left=${left// /, }
@@ -327,8 +380,8 @@ news() {
   fi
   rm -f "$home/left-told"
   # Only a version GitHub Actions checked and built. While it works, the next round of the timer asks again.
-  checks=$(gh run list -R davidbasilefilho/t3code --workflow patched-nightly.yml -c "$(g rev-parse refs/heads/patched/nightly)" \
-    --json conclusion,url -q '.[0] | "\(.conclusion) \(.url)"' 2>/dev/null) || return 0
+  checks=$(gh api "repos/$me/t3code/commits/$(g rev-parse refs/heads/patched/nightly)/status" \
+    -q '.statuses[0] | "\(.state) \(.target_url)"' 2>/dev/null) || return 0
   case $checks in
   success\ *) ;;
   failure\ *)
@@ -357,6 +410,7 @@ db=(statev2.sqlite statev2.sqlite-wal statev2.sqlite-shm)
 # official <channel>: prints the original's build of the version the channel is on, downloaded and checked once.
 official() {
   local version out
+  [[ $1 != stable ]] || fetch_stable
   version=$(<"$home/$1-version")
   out=$home/official/$version
   if [[ ! -x $out/T3-Code.AppImage ]]; then
@@ -392,18 +446,28 @@ stop_app() {
   return 1
 }
 
+# start_app: 0 once it answers, 1 when it does not in time, 2 when it closed instead.
 start_app() {
-  local i
+  local i seen=
   systemd-run --user --scope --quiet --collect --slice=app-graphical.slice gtk-launch t3code.desktop >/dev/null 2>&1 9>&-
   for ((i = 0; i < 90; i++)); do
     sleep 1
-    if app_pid >/dev/null && curl -fsS -m 2 -o /dev/null http://127.0.0.1:3773/; then
+    if app_pid >/dev/null; then seen=1; elif [[ -n $seen ]]; then return 2; else continue; fi
+    if curl -fs -m 2 -o /dev/null http://127.0.0.1:3773/; then
       # Up for ten more seconds, so a crash right after the start counts as a failure.
       sleep 10
-      app_pid >/dev/null && curl -fsS -m 2 -o /dev/null http://127.0.0.1:3773/ && return 0
+      app_pid >/dev/null && curl -fs -m 2 -o /dev/null http://127.0.0.1:3773/ && return 0
     fi
   done
   return 1
+}
+
+# opens: starts the app, with a second try when the first was only slow.
+opens() {
+  local code=0
+  start_app || code=$?
+  ((code != 1)) || { stop_app && start_app; } || return
+  ((code != 2))
 }
 
 put_app() {
@@ -447,8 +511,13 @@ resume() {
 }
 
 swap() {
-  local saved file version
+  local saved file version opened
   while pgrep -f 'versions/.*/pengvin [t]itle' >/dev/null; do sleep 20; done
+  # An app that cannot open the database would leave T3 Code closed.
+  opens_database "$1" || {
+    tell "A versão $(version_of "$1") não abre o seu banco de dados, que é de uma versão mais nova. Não troquei nada."
+    return 1
+  }
   saved=$home/backups/$(date +%Y%m%d-%H%M%S)
   mkdir -p "$saved"
   chmod 700 "$home/backups"
@@ -456,16 +525,22 @@ swap() {
   # The app keeps its data without copy on write, and only a folder set the same way can share its blocks.
   chattr +C "$saved" 2>/dev/null || :
   # Until it opens, the idle check does not try this one again.
-  version=$(basename "$(dirname "$1")" | sed -E 's/-[0-9a-f]{12}$//')
+  version=$(version_of "$1")
   echo "$version" >"$home/failed-install"
   hold_work
   stop_app
   for file in "${db[@]}"; do [[ ! -e $data/$file ]] || cp --reflink=auto "$data/$file" "$saved/"; done
   put_app "$1"
-  # A second try before giving up on it: the first start may only have been slow.
-  if start_app || { stop_app && start_app; }; then
-    echo "$version" >"$home/installed-version"
+  opened=0
+  opens || opened=$?
+  # Installed or removed by hand in the meantime: what I chose then stays, app and data.
+  if ! cmp -s "$1" "$app"; then
+    echo "O aplicativo foi trocado por fora durante a troca, então não mexi mais em nada. Cópia do anterior em $saved." >&2
+    return 1
+  fi
+  if ((opened == 0)); then
     rm -f "$home/failed-install"
+    withdraw
     echo "O T3 Code abriu com $1. Cópia do anterior em $saved."
     notify-send 'T3 Code' 'Abriu com a versão nova.' || :
     rm -f "$home/resume-thread"
@@ -478,9 +553,9 @@ swap() {
     rm -f "$data/$file"
     [[ ! -e $saved/$file ]] || cp --reflink=auto "$saved/$file" "$data/"
   done
-  start_app || { stop_app && start_app; } || :
+  opens || :
   tell 'A versão nova não abriu, então voltei para a anterior.'
-  resume "A versão nova não abriu duas vezes, então voltei para a anterior, com o banco de antes da troca. Mande as sessões avisadas continuarem de onde pararam e investigue: journalctl --user -u t3code-fork-swap"
+  resume "A versão nova não abriu, então voltei para a anterior, com o banco de antes da troca. Mande as sessões avisadas continuarem de onde pararam e investigue: journalctl --user -u t3code-fork-swap"
   return 1
 }
 
@@ -526,18 +601,18 @@ away() {
 
 # idle: restarts into the nightly the app offers while no thread works and nothing heavy runs, so an update needs no click.
 # Threads that go on through the restart do not hold it, and then it waits until I am away instead.
-# Not after I went back to the official build, and not into one that already failed to open.
+# Only into a newer one that opens the database, only when the app is one of mine, and not into one that already failed to open.
 idle() {
   local offered=$home/feed/nightly-linux.yml version file
-  [[ -f $offered && ! -e $home/stay-official && ! -e $home/hold-build ]] || return 0
-  note_installed
+  [[ -f $offered && ! -e $home/hold-build ]] && is_mine "$app" || return 0
   version=$(sed -n 's/^version: //p' "$offered")
-  [[ $version != "$(cat "$home/installed-version" 2>/dev/null)" && $version != "$(cat "$home/failed-install" 2>/dev/null)" ]] || return 0
+  newer "$version" "$(version_of "$app")" && [[ $version != "$(cat "$home/failed-install" 2>/dev/null)" ]] || return 0
   app_pid >/dev/null || return 0
   pc_busy && return 0
   if threads_working; then away && keeps_agents || return 0; fi
   for file in "$home/builds/$version"-*/T3-Code.AppImage; do
-    [[ ! $file -ef $home/feed/$(sed -n 's/^path: //p' "$offered") ]] || restart_into "$file"
+    [[ $file -ef $home/feed/$(sed -n 's/^path: //p' "$offered") ]] && opens_database "$file" || continue
+    restart_into "$file"
   done
 }
 
@@ -558,10 +633,8 @@ news)
   # The next round of the timer asks again.
   ! gaming || exit 0
   online || exit 0
-  code=0
-  sync || code=$?
+  take
   news
-  exit "$code"
   ;;
 idle) idle ;;
 download) download ;;
@@ -569,13 +642,11 @@ install)
   file=$(download)
   # The way back is ready before the way in.
   official nightly >/dev/null
-  rm -f "$home/stay-official"
   restart_into "$file"
   ;;
 official)
   file=$(official "${2:-nightly}")
   [[ ${3:-} != --download-only ]] || exit 0
-  touch "$home/stay-official"
   restart_into "$file"
   ;;
 swap) swap "$2" ;;

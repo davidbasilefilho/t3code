@@ -1,34 +1,102 @@
-# Checks and builds the version I run, the original's nightly with my patches on top, each time t3code-fork publishes a new one.
-# It lives in fork/sync and is only added to patched/nightly: main stays equal to the original, and no pull request carries it.
-name: Patched nightly
+# Follows the original, puts my patches on its nightly, and tests and builds the version I run. My PC only downloads the result.
+# It lives in fork/sync, the fork's default branch, because GitHub runs a schedule only from there: main stays equal to the
+# original, and no pull request carries it.
+name: Nightly
 
 on:
+  schedule:
+    - cron: "13,43 * * * *"
+  workflow_dispatch:
+    inputs:
+      again:
+        description: Test and build the current version again
+        type: boolean
   push:
-    branches: [patched/nightly]
+    branches: [fork/sync]
+    paths: [t3code-fork, solved, titles, .github/workflows/nightly.yml]
 
 permissions:
   contents: read
 
-concurrency:
-  group: patched-nightly
-  cancel-in-progress: true
-
 jobs:
+  compose:
+    name: Follow the original
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    # Holds the key that writes to this repository, for this branch alone.
+    environment: compose
+    concurrency: compose
+    permissions:
+      contents: read
+      statuses: write
+    outputs:
+      commit: ${{ steps.compose.outputs.commit }}
+      build: ${{ steps.build.outputs.build }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          ref: fork/sync
+          persist-credentials: false
+
+      - name: Compose
+        id: compose
+        env:
+          KEY: ${{ secrets.COMPOSE_KEY }}
+        run: |
+          set -o pipefail
+          umask 077
+          mkdir -p ~/.ssh ~/dev
+          printf '%s\n' "$KEY" > ~/.ssh/id_ed25519
+          gh api meta -q '.ssh_keys[] | "github.com " + .' > ~/.ssh/known_hosts
+          git clone -q --filter=blob:none --no-checkout "https://github.com/$GITHUB_REPOSITORY" ~/dev/t3code
+          cd ~/dev/t3code
+          git remote set-url --push origin "git@github.com:$GITHUB_REPOSITORY.git"
+          git remote add upstream https://github.com/pingdotgg/t3code
+          git config user.name "$(git log -1 --format=%cn origin/patched/nightly)"
+          git config user.email "$(git log -1 --format=%ce origin/patched/nightly)"
+          "$GITHUB_WORKSPACE/t3code-fork" sync 2>&1 | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "commit=$(git rev-parse patched/nightly)" >> "$GITHUB_OUTPUT"
+          echo "left=$(git log -1 --format=%B patched/nightly | sed -n 's/^Left out by a conflict: //p')" >> "$GITHUB_OUTPUT"
+
+      # The commit's status says what happened to it, so a version is tested once, and again only when that was cut short.
+      - name: Needs a build
+        id: build
+        env:
+          COMMIT: ${{ steps.compose.outputs.commit }}
+          LEFT: ${{ steps.compose.outputs.left }}
+          AGAIN: ${{ inputs.again }}
+        run: |
+          state=$(gh api "repos/$GITHUB_REPOSITORY/commits/$COMMIT/status" -q '.statuses[0].state // "none"')
+          if [[ $AGAIN != true && $state != none && $state != error ]]; then exit 0; fi
+          status() {
+            gh api "repos/$GITHUB_REPOSITORY/statuses/$COMMIT" -f context=nightly -f "state=$1" -f "description=$2" \
+              -f "target_url=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" > /dev/null
+          }
+          # My PC never installs a version without one of the patches, so there is nothing to build.
+          if [[ $LEFT != none ]]; then
+            status failure "Left out by a conflict: $LEFT"
+            echo "::error title=Left out by a conflict::$LEFT"
+            exit 1
+          fi
+          status pending 'Tests and build'
+          echo 'build=true' >> "$GITHUB_OUTPUT"
+
   checks:
     name: Checks
+    needs: compose
+    if: needs.compose.outputs.build == 'true'
+    concurrency:
+      group: checks
+      cancel-in-progress: true
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
+          ref: ${{ needs.compose.outputs.commit }}
           persist-credentials: false
-
-      - name: Patches that no longer fit
-        run: |
-          message=$(git log -1 --format=%B)
-          printf '%s\n' "$message" >> "$GITHUB_STEP_SUMMARY"
-          left=$(sed -n 's/^Left out by a conflict: //p' <<< "$message")
-          if [[ -n $left && $left != none ]]; then echo "::warning title=Left out by a conflict::$left"; fi
 
       - name: Changed files
         run: |
@@ -82,6 +150,11 @@ jobs:
   # Beside the checks, not after them. What comes out is opened here and then only renamed, never built again.
   build:
     name: Build and open the app
+    needs: compose
+    if: needs.compose.outputs.build == 'true'
+    concurrency:
+      group: build
+      cancel-in-progress: true
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     permissions:
@@ -91,6 +164,7 @@ jobs:
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
+          ref: ${{ needs.compose.outputs.commit }}
           persist-credentials: false
 
       - name: Name
@@ -163,3 +237,22 @@ jobs:
           # The newest two stay: the one in use and the one before it. What failed its checks goes.
           { drafts app | tail -n +3; drafts unchecked; } |
             while read -r id; do gh api -X DELETE "repos/$GITHUB_REPOSITORY/releases/$id"; done
+
+  result:
+    name: Result
+    needs: [compose, checks, build, release]
+    if: always() && needs.compose.outputs.build == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      statuses: write
+    steps:
+      # `error` is a run that was cut short, which the next round tries again.
+      - name: Say it on the commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          COMMIT: ${{ needs.compose.outputs.commit }}
+          STATE: ${{ needs.release.result == 'success' && 'success' || contains(needs.*.result, 'failure') && 'failure' || 'error' }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/statuses/$COMMIT" -f context=nightly -f "state=$STATE" \
+            -f "target_url=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" > /dev/null

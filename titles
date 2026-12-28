@@ -1,0 +1,2 @@
+mine/53-message-while-thinking test(server): a message never interrupts a thought or background work
+mine/54-session-ready-while-typing perf(claude): start an idle thread's agent while its message is written
