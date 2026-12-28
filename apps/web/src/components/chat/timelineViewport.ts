@@ -62,6 +62,8 @@ export interface TimelineViewport {
    * upward scroll it causes is not read as the user's. Returns the release.
    */
   readonly holdProgrammaticScroll: () => () => void;
+  /** Records intermediate content heights so a shrink followed by growth is not read as scrolling up. */
+  readonly noteContentHeight?: (height: number) => void;
   /** Follow announces letting go, so the list can remember it is reading history. */
   readonly followReleased: () => void;
   readonly onFollowReleased: (listener: () => void) => () => void;
@@ -197,14 +199,19 @@ export function attachTimelineViewport(
     top: scrollNode.scrollTop,
     height: scrollNode.scrollHeight,
   });
+  let minContentHeight = scrollNode.scrollHeight;
   const frameHasInput = () =>
     scrollNode.querySelector("iframe:hover") !== null ||
     (doc.activeElement?.localName === "iframe" && scrollNode.contains(doc.activeElement));
   const handleScroll = (event: Event) => {
+    const observedMinHeight = minContentHeight;
+    minContentHeight = scrollNode.scrollHeight;
     if (
       scrolledUp({
         top: scrollNode.scrollTop,
         height: scrollNode.scrollHeight,
+        minHeight: observedMinHeight,
+        clientHeight: scrollNode.clientHeight,
         programmatic: programmaticHolds > 0,
       }) &&
       (middleScrollPending ||
@@ -264,6 +271,11 @@ export function attachTimelineViewport(
         released = true;
         programmaticHolds -= 1;
       };
+    },
+    noteContentHeight: (height: number) => {
+      if (Number.isFinite(height) && height > 0 && height < minContentHeight) {
+        minContentHeight = height;
+      }
     },
     followReleased: () => {
       for (const listener of followReleasedListeners) listener();
