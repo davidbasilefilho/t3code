@@ -84,7 +84,7 @@ layer("OrchestrationEventStore", (it) => {
     }),
   );
 
-  it.effect("stores an unchanged subagent prompt once and replays it on the newest update", () =>
+  it.effect("stores an unchanged subagent prompt once and replays it on every update", () =>
     Effect.gen(function* () {
       const store = yield* OrchestrationEventStore.OrchestrationEventStore;
       const sql = yield* SqlClient.SqlClient;
