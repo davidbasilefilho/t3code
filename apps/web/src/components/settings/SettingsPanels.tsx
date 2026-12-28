@@ -32,7 +32,9 @@ import {
   type DiffLayout,
   type ResponseStreamingMode,
   type QuitConfirmationMode,
+  SIDEBAR_FOLD_IDLE_MIN_SECONDS,
 } from "@t3tools/contracts/settings";
+import { IntervalSecondsField } from "./IntervalSecondsField";
 import {
   managedUpdatesDenial,
   managedUpdatesMessage,
@@ -569,6 +571,18 @@ export function useSettingsRestore(onRestored?: () => void) {
     ...(settings.sidebarWorkingShelfEnabled !== DEFAULT_UNIFIED_SETTINGS.sidebarWorkingShelfEnabled
       ? [gt`Working section`]
       : []),
+    ...(settings.sidebarFoldIdleSettled !== DEFAULT_UNIFIED_SETTINGS.sidebarFoldIdleSettled
+      ? [gt`Fold Settled when idle`]
+      : []),
+    ...(settings.sidebarFoldIdleSnoozed !== DEFAULT_UNIFIED_SETTINGS.sidebarFoldIdleSnoozed
+      ? [gt`Fold Snoozed when idle`]
+      : []),
+    ...(settings.sidebarFoldIdleWorking !== DEFAULT_UNIFIED_SETTINGS.sidebarFoldIdleWorking
+      ? [gt`Fold Working when idle`]
+      : []),
+    ...(settings.sidebarFoldIdleSeconds !== DEFAULT_UNIFIED_SETTINGS.sidebarFoldIdleSeconds
+      ? [gt`Fold after`]
+      : []),
     ...(settings.sidebarAutoSettleAfterDays !== DEFAULT_UNIFIED_SETTINGS.sidebarAutoSettleAfterDays
       ? [gt`Auto-settle inactive threads`]
       : []),
@@ -785,6 +799,10 @@ export function useSettingsRestore(onRestored?: () => void) {
       sidebarProjectGroupingMode: DEFAULT_UNIFIED_SETTINGS.sidebarProjectGroupingMode,
       sidebarProjectSortOrder: DEFAULT_UNIFIED_SETTINGS.sidebarProjectSortOrder,
       sidebarWorkingShelfEnabled: DEFAULT_UNIFIED_SETTINGS.sidebarWorkingShelfEnabled,
+      sidebarFoldIdleSettled: DEFAULT_UNIFIED_SETTINGS.sidebarFoldIdleSettled,
+      sidebarFoldIdleSnoozed: DEFAULT_UNIFIED_SETTINGS.sidebarFoldIdleSnoozed,
+      sidebarFoldIdleWorking: DEFAULT_UNIFIED_SETTINGS.sidebarFoldIdleWorking,
+      sidebarFoldIdleSeconds: DEFAULT_UNIFIED_SETTINGS.sidebarFoldIdleSeconds,
       sidebarAutoSettleAfterDays: DEFAULT_UNIFIED_SETTINGS.sidebarAutoSettleAfterDays,
       sidebarAutoSettleKeepPullRequests: DEFAULT_UNIFIED_SETTINGS.sidebarAutoSettleKeepPullRequests,
       sidebarAutoSettleOnMerge: DEFAULT_UNIFIED_SETTINGS.sidebarAutoSettleOnMerge,
@@ -1078,6 +1096,112 @@ export function GeneralSettingsPanel() {
                 updateSettings({ sidebarWorkingShelfEnabled: Boolean(checked) })
               }
               aria-label={gt`Working section`}
+            />
+          }
+        />
+        <SettingsRow
+          {...setting("fold-idle-settled")}
+          description={<T>Close the Settled section when the sidebar goes unused for a while.</T>}
+          resetAction={
+            settings.sidebarFoldIdleSettled !== DEFAULT_UNIFIED_SETTINGS.sidebarFoldIdleSettled ? (
+              <SettingResetButton
+                ariaLabel={gt`Reset folding Settled to default`}
+                onClick={() =>
+                  updateSettings({
+                    sidebarFoldIdleSettled: DEFAULT_UNIFIED_SETTINGS.sidebarFoldIdleSettled,
+                  })
+                }
+              />
+            ) : null
+          }
+          control={
+            <Switch
+              checked={settings.sidebarFoldIdleSettled}
+              onCheckedChange={(checked) =>
+                updateSettings({ sidebarFoldIdleSettled: Boolean(checked) })
+              }
+              aria-label={gt`Fold Settled when idle`}
+            />
+          }
+        />
+        <SettingsRow
+          {...setting("fold-idle-snoozed")}
+          description={<T>Close the Snoozed section when the sidebar goes unused for a while.</T>}
+          resetAction={
+            settings.sidebarFoldIdleSnoozed !== DEFAULT_UNIFIED_SETTINGS.sidebarFoldIdleSnoozed ? (
+              <SettingResetButton
+                ariaLabel={gt`Reset folding Snoozed to default`}
+                onClick={() =>
+                  updateSettings({
+                    sidebarFoldIdleSnoozed: DEFAULT_UNIFIED_SETTINGS.sidebarFoldIdleSnoozed,
+                  })
+                }
+              />
+            ) : null
+          }
+          control={
+            <Switch
+              checked={settings.sidebarFoldIdleSnoozed}
+              onCheckedChange={(checked) =>
+                updateSettings({ sidebarFoldIdleSnoozed: Boolean(checked) })
+              }
+              aria-label={gt`Fold Snoozed when idle`}
+            />
+          }
+        />
+        <SettingsRow
+          {...setting("fold-idle-working")}
+          description={<T>Close the Working section when the sidebar goes unused for a while.</T>}
+          resetAction={
+            settings.sidebarFoldIdleWorking !== DEFAULT_UNIFIED_SETTINGS.sidebarFoldIdleWorking ? (
+              <SettingResetButton
+                ariaLabel={gt`Reset folding Working to default`}
+                onClick={() =>
+                  updateSettings({
+                    sidebarFoldIdleWorking: DEFAULT_UNIFIED_SETTINGS.sidebarFoldIdleWorking,
+                  })
+                }
+              />
+            ) : null
+          }
+          control={
+            <Switch
+              checked={settings.sidebarFoldIdleWorking}
+              onCheckedChange={(checked) =>
+                updateSettings({ sidebarFoldIdleWorking: Boolean(checked) })
+              }
+              aria-label={gt`Fold Working when idle`}
+            />
+          }
+        />
+        <SettingsRow
+          {...setting("fold-idle-seconds")}
+          description={
+            <T>Seconds without using the sidebar before the sections chosen above close.</T>
+          }
+          resetAction={
+            settings.sidebarFoldIdleSeconds !== DEFAULT_UNIFIED_SETTINGS.sidebarFoldIdleSeconds ? (
+              <SettingResetButton
+                ariaLabel={gt`Reset fold time to default`}
+                onClick={() =>
+                  updateSettings({
+                    sidebarFoldIdleSeconds: DEFAULT_UNIFIED_SETTINGS.sidebarFoldIdleSeconds,
+                  })
+                }
+              />
+            ) : null
+          }
+          control={
+            <IntervalSecondsField
+              labels={{
+                decrease: gt`Decrease fold time`,
+                input: gt`Fold time in seconds`,
+                increase: gt`Increase fold time`,
+              }}
+              value={settings.sidebarFoldIdleSeconds}
+              min={SIDEBAR_FOLD_IDLE_MIN_SECONDS}
+              step={5}
+              onCommit={(seconds) => updateSettings({ sidebarFoldIdleSeconds: seconds })}
             />
           }
         />
