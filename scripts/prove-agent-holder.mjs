@@ -55,10 +55,25 @@ NodeFS.writeFileSync(
 // The shell leaves its own pid and its parent's, so the switch can be checked from outside.
 const ticks = (count) =>
   `echo $$ > shell.pid; echo $PPID > cli.pid; for i in $(seq 1 ${count}); do echo "tick $i"; echo $i >> ticks.log; sleep 0.5; done; echo finished`;
+// Helper scripts keep systemd-run from expanding `$` in its arguments.
+const scopedTicksScript = (count) =>
+  `#!/bin/sh\necho $$ > shell.pid\nfor i in $(seq 1 ${count}); do echo "tick $i"; echo "$i" >> ticks.log; sleep 0.5; done\necho finished\n`;
+const scopedScriptPath = NodePath.join(home, "scoped.sh");
+NodeFS.writeFileSync(scopedScriptPath, scopedTicksScript(40), { mode: 0o755 });
+const deadScriptPath = NodePath.join(home, "dead.sh");
+NodeFS.writeFileSync(deadScriptPath, "#!/bin/sh\necho $$ > dead.pid\nexec sleep 120\n", {
+  mode: 0o755,
+});
 const answer = Array.from({ length: WORDS }, (_, index) => `word${index}`).join(" ");
 const bash = (input) => ({ tool: "Bash", input: { description: "Count", ...input } });
 const plans = {
   command: [bash({ command: ticks(40) }), { text: answer }],
+  scope: [
+    bash({
+      command: `echo $PPID > cli.pid; systemd-run --user --scope --quiet --collect --slice-inherit -- ${scopedScriptPath}`,
+    }),
+    { text: answer },
+  ],
   stream: [bash({ command: ticks(1) }), { text: answer, delay: 400 }],
   approval: [bash({ command: ticks(4) }), { text: answer }],
   background: [
@@ -390,6 +405,19 @@ try {
   log(
     `server ${server.child.pid} ended after ${Date.now() - stopping} ms (${crash ? "SIGKILL" : "SIGTERM"})`,
   );
+  let dead;
+  let deadChild;
+  if (scenario === "scope") {
+    const ownedSlice = `app-t3code-agents-${NodeCrypto.createHash("sha256").update(NodePath.join(baseDir, "userdata")).digest("hex").slice(0, 12)}.slice`;
+    deadChild = NodeChildProcess.spawn(
+      "systemd-run",
+      ["--user", "--scope", "--quiet", "--collect", `--slice=${ownedSlice}`, "--", deadScriptPath],
+      { cwd: project, env: { ...env, T3CODE_THREAD_ID: "gone-thread" }, stdio: "ignore" },
+    );
+    deadChild.unref();
+    dead = await until(() => identity(file("dead.pid")), 10_000, "the gone agent's scope");
+    log(`started gone agent scope: ${dead} in ${ownedSlice}`);
+  }
   await NodeTimersPromises.setTimeout(1_000);
   log(`without a server: tick ${file("ticks.log").split("\n").length}`);
   if (alone) {
@@ -421,8 +449,9 @@ try {
     }
     await NodeTimersPromises.setTimeout(2_000);
     const after = { cli: identity(file("cli.pid")), shell: identity(file("shell.pid")) };
+    const deadAfter = scenario === "scope" ? identity(file("dead.pid")) : undefined;
     log(
-      `after the switch: cli ${after.cli}, command ${after.shell}, tick ${file("ticks.log").split("\n").length}`,
+      `after the switch: cli ${after.cli}, command ${after.shell}, tick ${file("ticks.log").split("\n").length}${scenario === "scope" ? `, gone ${deadAfter ?? "stopped"}` : ""}`,
     );
     const last = () =>
       rows("runs")
@@ -462,6 +491,8 @@ try {
       "same command process": ["approval", "stream", "call"].includes(scenario)
         ? undefined
         : before.shell !== undefined && before.shell === after.shell,
+      "gone agent scope was stopped":
+        scenario === "scope" ? dead !== undefined && deadAfter === undefined : undefined,
       "command ran once, every tick in order":
         file("ticks.log") ===
         Array.from(
@@ -505,6 +536,12 @@ try {
   if (server) {
     server.child.kill("SIGTERM");
     await server.exited;
+  }
+  const deadPid = Number(file("dead.pid"));
+  if (deadPid > 0 && identity(String(deadPid))) {
+    try {
+      process.kill(deadPid, "SIGKILL");
+    } catch {}
   }
   const holders = NodePath.join(
     process.env.XDG_RUNTIME_DIR ?? "/tmp",
