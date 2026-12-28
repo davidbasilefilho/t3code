@@ -43,8 +43,26 @@ export function isTimelineScrollTarget(
 // Sandboxed iframe gestures are invisible to the parent; only their chained scroll arrives.
 export function createUpwardScrollDetector(initial: { top: number; height: number }) {
   let baseline = initial;
-  return (next: { top: number; height: number; programmatic?: boolean }) => {
-    if (next.programmatic || next.height < baseline.height || next.top > baseline.top) {
+  return (next: {
+    top: number;
+    height: number;
+    minHeight?: number;
+    clientHeight?: number;
+    programmatic?: boolean;
+  }) => {
+    // A row shrinking then another growing before the scroll event arrives clamps scrollTop down
+    // while the final height looks grown; only movement above the shrunk end is user scrolling.
+    const clampedByShrink =
+      next.minHeight !== undefined &&
+      next.clientHeight !== undefined &&
+      next.minHeight < baseline.height &&
+      next.top >= Math.max(0, next.minHeight - next.clientHeight) - 1;
+    if (
+      next.programmatic ||
+      next.height < baseline.height ||
+      clampedByShrink ||
+      next.top > baseline.top
+    ) {
       baseline = next;
       return false;
     }
