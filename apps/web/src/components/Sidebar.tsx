@@ -97,6 +97,7 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
   type MouseEvent as ReactMouseEvent,
   type ReactNode,
+  type RefObject,
 } from "react";
 import { flushSync } from "react-dom";
 import { useStore } from "zustand";
@@ -259,6 +260,7 @@ import { createSidebarListMotion } from "./Sidebar.motion";
 import { createSidebarShiftGuard } from "./Sidebar.shiftGuard";
 import { pickSnoozePreset, resolveSnoozePresets, type SnoozePreset } from "./Sidebar.snooze";
 import { useStableCallback } from "../hooks/useStableCallback";
+import { useCollapseIdleShelves } from "./useCollapseIdleShelves";
 import {
   resolveSidebarRouteReveal,
   type SidebarRouteReveal,
@@ -558,6 +560,7 @@ function routeThreadOnly(
 
 // Separate hooks cache maps independently of later Sidebar hooks and preserve dnd-kit inputs.
 function useSidebarThreads(input: {
+  readonly sidebarRef: RefObject<HTMLDivElement | null>;
   readonly projectScopeKey: string | null;
   readonly scopedProjectKeys: ReadonlySet<string> | null;
   readonly serverConfigs: ReadonlySet<EnvironmentId>;
@@ -574,6 +577,7 @@ function useSidebarThreads(input: {
   readonly keepEmptyFolders: (group: SidebarProjectSnapshot) => boolean;
 }) {
   const {
+    sidebarRef,
     projectScopeKey,
     scopedProjectKeys,
     serverConfigs,
@@ -612,6 +616,25 @@ function useSidebarThreads(input: {
     false,
     Schema.Boolean,
   );
+  const foldIdle = useClientSettings((s) => ({
+    settled: s.sidebarFoldIdleSettled,
+    snoozed: s.sidebarFoldIdleSnoozed,
+    working: s.sidebarFoldIdleWorking,
+    seconds: s.sidebarFoldIdleSeconds,
+  }));
+  useCollapseIdleShelves({
+    sidebarRef,
+    seconds: foldIdle.seconds,
+    armed:
+      (foldIdle.settled && settledShelfExpanded) ||
+      (foldIdle.snoozed && snoozedShelfExpanded) ||
+      (foldIdle.working && workingShelfExpanded),
+    collapse: () => {
+      if (foldIdle.settled) setSettledShelfExpanded(false);
+      if (foldIdle.snoozed) setSnoozedShelfExpanded(false);
+      if (foldIdle.working) setWorkingShelfExpanded(false);
+    },
+  });
   // Shared with the old per-project sidebar, so folders keep their open state.
   const projectExpandedById = useUiStateStore((store) => store.projectExpandedById);
   const setProjectExpanded = useUiStateStore((store) => store.setProjectExpanded);
@@ -1545,6 +1568,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     pinnedKeys,
     activeKeys,
   } = useSidebarThreads({
+    sidebarRef: sidebarContentRef,
     projectScopeKey,
     scopedProjectKeys,
     serverConfigs,
