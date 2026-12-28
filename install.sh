@@ -12,6 +12,12 @@ git -C "$here" for-each-ref --format='%(refname:lstrip=3)' refs/remotes/origin/m
     git -C "$here" show-ref -q --verify "refs/heads/$branch" || git -C "$here" branch -q "$branch" "origin/$branch"
   done
 install -m 0644 "$here"/t3code-fork{,-idle}.{service,timer} "$here/t3code-fork-feed.service" "$units/"
+# Heavy work of other programs pushes the app's memory into swap, and then its window stutters while it comes back.
+# The desktop names the scope of what it starts, and the app one of its own.
+for scope in app-Hyprland-t3code- app-com.t3tools.T3Code-; do
+  mkdir -p "$units/$scope.scope.d"
+  printf '[Scope]\nMemorySwapMax=0\n' >"$units/$scope.scope.d/memory.conf"
+done
 systemctl --user daemon-reload
 mkdir -p "$HOME/.local/share/t3code-fork/feed"
 systemctl --user enable --now t3code-fork.timer t3code-fork-idle.timer t3code-fork-feed.service

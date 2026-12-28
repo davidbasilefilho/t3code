@@ -471,7 +471,7 @@ stop_app() {
 # start_app: 0 once it answers, 1 when it does not in time, 2 when it closed instead.
 start_app() {
   local i seen=
-  systemd-run --user --scope --quiet --collect --slice=app-graphical.slice gtk-launch t3code.desktop >/dev/null 2>&1 9>&-
+  systemd-run --user --scope --quiet --collect --slice=app-graphical.slice -p MemorySwapMax=0 gtk-launch t3code.desktop >/dev/null 2>&1 9>&-
   for ((i = 0; i < 90; i++)); do
     sleep 1
     if app_pid >/dev/null; then seen=1; elif [[ -n $seen ]]; then return 2; else continue; fi
@@ -628,7 +628,8 @@ idle() {
   newer "$version" "$(version_of "$app")" && [[ $version != "$(cat "$home/failed-install" 2>/dev/null)" ]] || return 0
   app_pid >/dev/null || return 0
   pc_busy && return 0
-  if threads_working; then away && keeps_agents || return 0; fi
+  # The file wait-for-threads holds the restart until no thread works, whether they would go on or not.
+  if threads_working; then [[ ! -e $home/wait-for-threads ]] && away && keeps_agents || return 0; fi
   for file in "$home/builds/$version"-*/T3-Code.AppImage; do
     [[ $file -ef $home/feed/$(sed -n 's/^path: //p' "$offered") ]] || continue
     restart_into "$file"
