@@ -390,6 +390,64 @@ it.effect.each([
   }).pipe(Effect.provide(layer));
 });
 
+it.effect("sendToThread first compacts a large Claude conversation past its cache", () => {
+  const projectId = ProjectId.make("project:compact-first");
+  const claude = ProviderInstanceId.make("claudeAgent");
+  const now = DateTime.makeUnsafe("2026-01-02T12:00:00.000Z");
+  const send = Effect.fn(function* (name: string, usedTokens: number, updatedAt: DateTime.Utc) {
+    const eventSink = yield* EventSink.EventSinkV2;
+    const threads = yield* ThreadManagementService.ThreadManagementService;
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const threadId = ThreadId.make(`thread:compact-first:${name}`);
+    const providerThreadId = ProviderThreadId.make(`${threadId}:provider`);
+    yield* eventSink.write({
+      events: [
+        threadCreatedEvent(
+          `${threadId}:created`,
+          makeThread(threadId, updatedAt, {
+            projectId,
+            providerInstanceId: claude,
+            modelSelection: { instanceId: claude, model: "claude-opus-5-6" },
+            activeProviderThreadId: providerThreadId,
+          }),
+        ),
+        providerThreadUpdatedEvent(
+          `${threadId}:provider-updated`,
+          makeProviderThread(threadId, providerThreadId, updatedAt, {
+            driver: ProviderDriverKind.make("claudeAgent"),
+            providerInstanceId: claude,
+            contextUsage: { usedTokens },
+          }),
+        ),
+      ],
+    });
+    yield* threads.sendToThread({
+      projectId,
+      threadId,
+      commandId: CommandId.make(`${threadId}:send`),
+      messageId: MessageId.make(`${threadId}:send`),
+      text: "From another thread",
+      attachments: [],
+      mode: "auto",
+      createdBy: "agent",
+      creationSource: "mcp",
+    });
+    const projection = yield* orchestrator.getThreadProjection(threadId);
+    return projection.messages.map((message) => message.text);
+  });
+  return Effect.gen(function* () {
+    yield* TestClock.setTime(DateTime.toEpochMillis(now));
+    const yesterday = DateTime.subtract(now, { days: 1 });
+    expect(yield* send("large", 300_000, yesterday)).toEqual(["/compact", "From another thread"]);
+    expect(yield* send("small", 50_000, yesterday)).toEqual(["From another thread"]);
+    expect(yield* send("cached", 300_000, now)).toEqual(["From another thread"]);
+  }).pipe(
+    Effect.provide(
+      makeLayer({ adapters: [makeStubAdapter(codexInstanceId), makeStubAdapter(claude)] }),
+    ),
+  );
+});
+
 it.effect("sendToThread steer starts one turn when no turn is running", () => {
   const projectId = ProjectId.make("project:steer-idle");
   return Effect.gen(function* () {
