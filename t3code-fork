@@ -357,6 +357,22 @@ save_data() {
   keep_newest "$home/backups" 'offer-*' 2
 }
 
+# ask: has GitHub follow a nightly as soon as it is out. Its own schedule is slow on purpose, because GitHub turns the workflows
+# of a fork off when they run a lot, and says so only on the Actions page: every setting still reads as on.
+ask() {
+  local latest answer
+  latest=$(gh release list -R pingdotgg/t3code --limit 60 --json tagName,isDraft \
+    -q '[.[] | select((.isDraft | not) and (.tagName | contains("-nightly."))) | .tagName][0] // ""') || return 0
+  newer "${latest#v}" "$(<"$home/nightly-version")" || return 0
+  [[ -z $(gh run list -R "$me/t3code" -w nightly.yml --limit 5 --json status -q '.[] | select(.status != "completed") | .status') ]] || return 0
+  if answer=$(gh workflow run nightly.yml -R "$me/t3code" 2>&1); then
+    rm -f "$home/actions-off"
+  elif [[ $answer == *'has been disabled'* && ! -e $home/actions-off ]]; then
+    tell "O GitHub desligou as rotinas do meu fork, então a nightly ${latest#v} não foi montada. Para religar, use o botão verde em https://github.com/$me/t3code/actions"
+    touch "$home/actions-off"
+  fi
+}
+
 # news: downloads the nightly `take` brought, once it passed its checks on GitHub, and offers it in the app, which shows it
 # until it is installed.
 news() {
@@ -634,6 +650,7 @@ news)
   ! gaming || exit 0
   online || exit 0
   take
+  ask
   news
   ;;
 idle) idle ;;

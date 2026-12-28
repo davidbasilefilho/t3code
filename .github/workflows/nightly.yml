@@ -5,7 +5,8 @@ name: Nightly
 
 on:
   schedule:
-    - cron: "13,43 * * * *"
+    # My PC asks for a run as soon as a nightly is out. This is for the days it is off: GitHub turns off a fork that runs a lot.
+    - cron: "13 */6 * * *"
   workflow_dispatch:
     inputs:
       again:
