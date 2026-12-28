@@ -1,3 +1,4 @@
+import * as NodeV8 from "node:v8";
 import { CommandId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { DEFAULT_MODEL } from "@t3tools/contracts/model";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
@@ -821,6 +822,9 @@ const make = Effect.fn("serverRuntimeStartup.make")(function* (options?: Startup
     );
     yield* Effect.logDebug("startup phase: complete");
     yield* flushCompileCache;
+    // By default the heap grows to over twice what is live. Set earlier, the flag would make V8
+    // reject the compile cache that startup reads.
+    yield* Effect.sync(() => NodeV8.setFlagsFromString("--heap-growing-percent=30"));
   }).pipe(
     Effect.withSpan("server.startup", {
       kind: "server",
