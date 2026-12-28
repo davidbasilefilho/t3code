@@ -37,6 +37,7 @@ import {
   type OrchestrationV2ThreadProjection,
   type OrchestrationV2ThreadTranscript,
   type OrchestrationV2TurnItem,
+  IDLE_COMPACTION_TEXT,
   isCompactionCommandMessage,
   isDelegatedAppThread,
   isListedThreadLineage,
@@ -45,7 +46,10 @@ import {
   OrchestrationV2ForceStopThreadError,
 } from "@t3tools/contracts/orchestrationV2";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
-import { resolveProjectProviderInstanceEnabled } from "@t3tools/contracts/settings";
+import {
+  resolveIdleCompaction,
+  resolveProjectProviderInstanceEnabled,
+} from "@t3tools/contracts/settings";
 import type {
   ActiveThreadListEntry,
   ProjectionRecordField,
@@ -107,6 +111,7 @@ import {
   restartContinuedRunIds,
 } from "./RestartBackgroundNote.ts";
 import { contextBoundaryOrdinal } from "./contextBoundary.ts";
+import { returnCompactionDue } from "./IdleCompaction.ts";
 import * as LegacyV1ThreadImporter from "./legacy/LegacyV1ThreadImporter.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { ThreadWorktreeRestore } from "../workspace/restoreMissingWorktree.ts";
@@ -1160,17 +1165,14 @@ const make = Effect.gen(function* () {
       };
     }
 
+    const compacts = isCompactionCommandMessage({
+      role: "user",
+      text: input.text,
+      attachments: input.attachments,
+    });
     // Turn start would fail on its own after the send reported success; a replay keeps its answer.
     // A live steer, a receipt replay without a target turn and a compaction need no workspace.
-    if (
-      !replaysWithoutTarget &&
-      dispatchMode.type !== "steer_active" &&
-      !isCompactionCommandMessage({
-        role: "user",
-        text: input.text,
-        attachments: input.attachments,
-      })
-    ) {
+    if (!replaysWithoutTarget && dispatchMode.type !== "steer_active" && !compacts) {
       yield* worktreeRestore
         .restore(target.thread)
         .pipe(
@@ -1188,6 +1190,53 @@ const make = Effect.gen(function* () {
         );
     }
 
+    // The app compacts a stale conversation before a message typed there. One sent from outside it,
+    // such as another thread's, does the same.
+    const compactsFirst =
+      !compacts &&
+      input.freshContext !== true &&
+      (dispatchMode.type === "start_immediately" || mode === "queue") &&
+      (input.modelSelection === undefined ||
+        input.modelSelection.instanceId === target.thread.providerInstanceId) &&
+      (yield* serverSettings.getSettings.pipe(
+        Effect.map(
+          (settings) => resolveIdleCompaction(settings, target.thread.providerInstanceId) !== "off",
+        ),
+        Effect.orElseSucceed(() => false),
+      )) &&
+      returnCompactionDue(
+        yield* getProjectThreadRecords(input, ["runs", "providerThreads", "providerTurns"], {
+          runStatuses: ["queued", ...ACTIVE_RUN_STATUSES],
+          providerThreadIds:
+            target.thread.activeProviderThreadId === null
+              ? []
+              : [target.thread.activeProviderThreadId],
+          providerTurnThreadIds:
+            target.thread.activeProviderThreadId === null
+              ? []
+              : [target.thread.activeProviderThreadId],
+          latestProviderTurnUsageOnly: true,
+        }),
+        yield* Clock.currentTimeMillis,
+      ) &&
+      !(yield* hasReceipt(input.commandId));
+    if (compactsFirst) {
+      yield* dispatch({
+        type: "message.dispatch",
+        commandId: CommandId.make(`${input.commandId}:compact`),
+        messageId: MessageId.make(`${input.messageId}:compact`),
+        threadId: input.threadId,
+        text: IDLE_COMPACTION_TEXT,
+        attachments: [],
+        ...(input.modelSelection === undefined ? {} : { modelSelection: input.modelSelection }),
+        createdBy: "agent",
+        creationSource: "server",
+        idleCompaction: "onReturn",
+        dispatchMode: { type: "start_immediately" },
+      });
+      dispatchMode = { type: "queue_after_active" };
+    }
+
     const dispatched = yield* dispatch({
       type: "message.dispatch",
       commandId: input.commandId,
@@ -1202,7 +1251,10 @@ const make = Effect.gen(function* () {
       ...(input.freshContext ? { freshContext: true } : {}),
       ...(input.outputSchema === undefined ? {} : { outputSchema: input.outputSchema }),
       dispatchMode,
-      ...(deliveryIntent === "auto" || deliveryIntent === "steer" ? { deliveryIntent } : {}),
+      // Nothing can steer into a compaction.
+      ...(!compactsFirst && (deliveryIntent === "auto" || deliveryIntent === "steer")
+        ? { deliveryIntent }
+        : {}),
       ...(mode === "queue" ? { explicitQueue: true as const } : {}),
       createdBy: input.createdBy,
       creationSource: input.creationSource,
