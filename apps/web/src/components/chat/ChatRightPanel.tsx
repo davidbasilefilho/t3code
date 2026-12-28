@@ -4,6 +4,7 @@ import { usePreviewPanelInlineSize } from "../../hooks/usePreviewPanelInlineSize
 import { useThreadPreviewState } from "../../previewStateStore";
 import { RightPanelSheet } from "../RightPanelSheet";
 import { RightPanelTabs, type RightPanelTabsProps } from "../RightPanelTabs";
+import { UnusedPanelTabs } from "./UnusedPanelTabs";
 
 type ChatRightPanelProps = Omit<
   RightPanelTabsProps,
@@ -50,15 +51,26 @@ export function ChatRightPanel(props: ChatRightPanelProps) {
     previewRuntimeTabId(threadRef, previewState.serverEpoch, tabId);
   if (!sheet) {
     return (
-      <RightPanelTabs
-        {...tabs}
-        mode="inline"
-        maximized={maximized}
-        inlineSize={inlineSize}
-        previewSessions={previewState.sessions}
-        desktopByTabId={previewState.desktopByTabId}
-        previewRuntimeTabId={resolvePreviewRuntimeTabId}
-      />
+      <>
+        {tabs.open === true ? (
+          <UnusedPanelTabs
+            threadRef={threadRef}
+            surfaces={tabs.surfaces}
+            activeSurfaceId={tabs.activeSurfaceId}
+            unsavedSurfaceIds={tabs.pendingSurfaceIds}
+            onClose={tabs.onCloseSurface}
+          />
+        ) : null}
+        <RightPanelTabs
+          {...tabs}
+          mode="inline"
+          maximized={maximized}
+          inlineSize={inlineSize}
+          previewSessions={previewState.sessions}
+          desktopByTabId={previewState.desktopByTabId}
+          previewRuntimeTabId={resolvePreviewRuntimeTabId}
+        />
+      </>
     );
   }
   return (
