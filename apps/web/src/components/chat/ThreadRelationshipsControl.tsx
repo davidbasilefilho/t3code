@@ -45,6 +45,7 @@ import * as Arr from "effect/Array";
 import * as DateTime from "effect/DateTime";
 import { useNavigate, useRouter } from "@tanstack/react-router";
 import {
+  ArrowLeftIcon,
   ArrowRightIcon,
   BotIcon,
   ChevronDownIcon,
@@ -97,7 +98,9 @@ import { ThreadRelationshipIcon, threadRelationshipStatusLabel } from "./ThreadR
 import { ThreadLineageWorkflowRow } from "./ThreadLineageWorkflowRow";
 import { reconcileProjectedSubagent } from "./threadSubagentsPanel.logic";
 import { useSideThreadTrigger } from "../../hooks/useSideThreadTrigger";
+import { useClientSettings } from "../../hooks/useSettings";
 import { useStableCallback } from "../../hooks/useStableCallback";
+import { useCollapseWhenIdle } from "../useCollapseWhenIdle";
 import { useOwnerWindow } from "../../lib/ownerWindow";
 import { requestWorkspaceFocus } from "../../lib/workspaceFocus";
 import { openSideThread, resolveThreadOpenRoute } from "../../lib/sideChatPane";
@@ -193,20 +196,31 @@ function ThreadLineageGroup<Row extends LineageRow>(props: {
   readonly label: string | null;
   readonly rows: ReadonlyArray<Row>;
   readonly expanded: boolean;
+  /** The group stands alone while open, so its row leads back to the others. */
+  readonly replacesOthers?: boolean | undefined;
   readonly onExpandedChange?: ((expanded: boolean) => void) | undefined;
   readonly children: (rows: ReadonlyArray<Row>) => ReactNode;
 }) {
   const [uncontrolledExpanded, setUncontrolledExpanded] = useState(props.expanded);
   const expanded = props.onExpandedChange ? props.expanded : uncontrolledExpanded;
   const [visibleCount, setVisibleCount] = useState(THREAD_LINEAGE_INITIAL_COUNT);
+  const groupRef = useRef<HTMLDivElement>(null);
+  useCollapseWhenIdle({
+    areaRef: groupRef,
+    armed: props.onExpandedChange !== undefined && props.expanded && props.rows.length > 0,
+    seconds: useClientSettings((settings) => settings.sidebarFoldIdleSeconds),
+    collapse: () => props.onExpandedChange?.(false),
+  });
   const { visibleRows, hiddenCount } = resolveThreadLineageWindow(props.rows, visibleCount);
   const failedCount = props.rows.filter((row) => {
     const status = lineageRowStatus(row);
     return status === "failed" || status === "error";
   }).length;
   if (props.rows.length === 0) return null;
+  const leadsBack = expanded && props.replacesOthers === true;
+  const RowIcon = leadsBack ? ArrowLeftIcon : BotIcon;
   return (
-    <div>
+    <div ref={groupRef}>
       {props.label ? (
         <ThreadDetailsControl
           aria-expanded={expanded}
@@ -216,7 +230,7 @@ function ThreadLineageGroup<Row extends LineageRow>(props: {
             else setUncontrolledExpanded(next);
           }}
         >
-          <BotIcon aria-hidden className={THREAD_DETAILS_PANEL_ICON_CLASS} />
+          <RowIcon aria-hidden className={THREAD_DETAILS_PANEL_ICON_CLASS} />
           <span className={cn(THREAD_DETAILS_PANEL_LABEL_CLASS, "min-w-0 flex-1 truncate")}>
             {props.label}
           </span>
@@ -232,14 +246,16 @@ function ThreadLineageGroup<Row extends LineageRow>(props: {
               {props.rows.length}
             </span>
           )}
-          <ChevronDownIcon
-            aria-hidden
-            className={cn(
-              THREAD_DETAILS_PANEL_CHEVRON_CLASS,
-              "transition-transform",
-              !expanded && "-rotate-90",
-            )}
-          />
+          {leadsBack ? null : (
+            <ChevronDownIcon
+              aria-hidden
+              className={cn(
+                THREAD_DETAILS_PANEL_CHEVRON_CLASS,
+                "transition-transform",
+                !expanded && "-rotate-90",
+              )}
+            />
+          )}
         </ThreadDetailsControl>
       ) : null}
       {expanded ? (
@@ -847,6 +863,11 @@ export const ThreadRelationshipsPanel = memo(function ThreadRelationshipsPanel(p
     return null;
   }
 
+  const previousAlone =
+    previousExpanded &&
+    previous.length + remotePrevious.length > 0 &&
+    related.length + active.length + remoteActive.length > 0;
+
   // Idle children can be omitted from the shell; opening one loads its own detail.
   const openThread = (threadId: ThreadId) => {
     const routeRef = resolveThreadOpenRoute(
@@ -1298,7 +1319,7 @@ export const ThreadRelationshipsPanel = memo(function ThreadRelationshipsPanel(p
             ) : null
           }
         >
-          {delegatedFrom === undefined ? null : (
+          {delegatedFrom === undefined || previousAlone ? null : (
             <ThreadLineageRowList hiddenCount={0} onShowMore={() => {}}>
               <DelegatedFromRow
                 childRef={ref}
@@ -1312,6 +1333,8 @@ export const ThreadRelationshipsPanel = memo(function ThreadRelationshipsPanel(p
             <ThreadLineageGroup
               key={`${threadScopeKey}:${group.id}`}
               {...group}
+              rows={previousAlone && group.id !== "previous" ? [] : group.rows}
+              replacesOthers={previousAlone}
               onExpandedChange={
                 group.id === "previous"
                   ? (expanded) => setExpandedPreviousKey(expanded ? threadScopeKey : null)
