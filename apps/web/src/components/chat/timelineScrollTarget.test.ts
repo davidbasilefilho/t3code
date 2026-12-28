@@ -91,4 +91,15 @@ describe("timeline scroll follow opt-out", () => {
     expect(scrolledUp({ top: 1199, height: 1700 })).toBe(false);
     expect(scrolledUp({ top: 1198.5, height: 1700 })).toBe(true);
   });
+
+  it("ignores a clamp from a shrink followed by growth before the scroll event arrives", () => {
+    const scrolledUp = createUpwardScrollDetector({ top: 2851, height: 3599 });
+    expect(scrolledUp({ top: 2758, height: 3917, minHeight: 3506, clientHeight: 748 })).toBe(false);
+
+    // Scrolling further up past the shrunk end still counts as user input.
+    const scrolledUpAfterClamp = createUpwardScrollDetector({ top: 2851, height: 3599 });
+    expect(
+      scrolledUpAfterClamp({ top: 2700, height: 3917, minHeight: 3506, clientHeight: 748 }),
+    ).toBe(true);
+  });
 });
