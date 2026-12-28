@@ -1,4 +1,3 @@
-import { isThreadWorking } from "@t3tools/client-runtime/state/thread-inbox";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { useEffect } from "react";
@@ -12,8 +11,9 @@ const UNUSED_TAB_MS = 2 * 60_000;
 const PANEL = "[data-right-panel-tabbar],[data-right-panel-surface-content]";
 const INPUTS = "textarea, input:not([type]), input[type=text], [contenteditable=true]";
 
-/** These hold something live that closing would end: a page, a shell, a phone. */
-const KEPT_KINDS = new Set<RightPanelSurface["kind"]>(["preview", "terminal", "device"]);
+/** Closing ends the page or the shell itself; every other tab is only a view. */
+const endsWithItsTab = (surface: RightPanelSurface) =>
+  surface.kind === "terminal" || (surface.kind === "preview" && surface.resourceId !== null);
 
 interface UnusedPanelTabsProps {
   readonly threadRef: ScopedThreadRef;
@@ -26,7 +26,7 @@ interface UnusedPanelTabsProps {
 /** Closes tabs of the right panel that went unused while the user worked elsewhere. */
 export function UnusedPanelTabs(props: UnusedPanelTabsProps) {
   return props.surfaces
-    .filter((surface) => !KEPT_KINDS.has(surface.kind) && !props.unsavedSurfaceIds.has(surface.id))
+    .filter((surface) => !endsWithItsTab(surface) && !props.unsavedSurfaceIds.has(surface.id))
     .map((surface) => (
       <UnusedPanelTab
         key={surface.id}
@@ -53,9 +53,7 @@ function UnusedPanelTab(props: {
   const shell = useQuietThreadShell(childRef);
   const hasDraft = useThreadHasUnsentDraft(childRef);
   const needed =
-    hasDraft ||
-    (shell !== null &&
-      (isThreadWorking(shell) || shell.hasPendingApprovals || shell.hasPendingUserInput));
+    hasDraft || shell?.hasPendingApprovals === true || shell?.hasPendingUserInput === true;
   const close = useStableCallback(() => props.onClose(props.surface));
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a timer measured against DOM events
