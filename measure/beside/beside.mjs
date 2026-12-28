@@ -2,7 +2,8 @@
 // Opens the packaged app off screen with its own data, starts real Claude agents that talk to a model on this machine (no
 // account, no tokens), and lets them work. Memory is what the kernel counts for each process, compressed part included.
 //   AGENTS=6 agents, SECONDS_=120 measured, WARM=60 before it, DB=<statev2.sqlite> a copy of a real list (only numbers leave),
-//   VIEW=<thread id> the thread on screen, SHOT=<file.png> a picture of it, KEEP=1 leaves the folder.
+//   VIEW=<thread id> the thread on screen, SHOT=<file.png> a picture of it, STEPS=<file.mjs> does something in
+//   the window first, CLIENT=<json> the settings of the window, KEEP=1 leaves the folder.
 import { spawn, execFile, execFileSync } from "node:child_process"; import fs from "node:fs"; import http from "node:http"; import path from "node:path";
 import { promisify } from "node:util"; import { setTimeout as sleep } from "node:timers/promises";
 const app = path.resolve(process.argv[2]), out = process.argv[3];
@@ -13,6 +14,7 @@ for (const d of [data, bin]) fs.mkdirSync(d, { recursive: true });
 fs.symlinkSync(process.env.CLAUDE_BIN ?? "/usr/bin/claude", path.join(bin, "claude"));
 if (process.env.DB) fs.copyFileSync(process.env.DB, path.join(data, "statev2.sqlite"), fs.constants.COPYFILE_FICLONE);
 fs.writeFileSync(path.join(data, "settings.json"), JSON.stringify({ textGenerationModelSelection: { instanceId: "claudeAgent", model: "claude-haiku-4-5" }, ...JSON.parse(process.env.SETTINGS ?? "{}") }));
+if (process.env.CLIENT) fs.writeFileSync(path.join(data, "client-settings.json"), process.env.CLIENT);
 const project = path.join(home, "project"); fs.mkdirSync(project);
 for (let i = 0; i < 60; i++) fs.writeFileSync(path.join(project, `file${i}.txt`), `line ${i} of a file that an agent reads\n`.repeat(400));
 for (const c of [["init", "-q", "-b", "main"], ["add", "."], ["-c", "user.email=t@example.com", "-c", "user.name=t", "commit", "-qm", "init"]]) execFileSync("git", c, { cwd: project });
@@ -67,6 +69,7 @@ try {
   const page = async (method, params) => { const t = (await (await fetch(`http://${url}/json`)).json()).find((x) => x.type === "page"), ws = new WebSocket(t.webSocketDebuggerUrl); await new Promise((r) => (ws.onopen = r));
     const answer = new Promise((r) => (ws.onmessage = (e) => { const m = JSON.parse(e.data); if (m.id === 1) r(m.result); })); ws.send(JSON.stringify({ id: 1, method, params })); const a = await answer; ws.close(); return a; };
   if (process.env.VIEW) { const to = `/${read(path.join(data, "environment-id")).trim()}/${encodeURIComponent(process.env.VIEW)}`; await page("Runtime.evaluate", { expression: `location.hash.startsWith("#/") ? (location.hash = "#" + ${JSON.stringify(to)}) : (history.pushState({}, "", ${JSON.stringify(to)}), dispatchEvent(new PopStateEvent("popstate")))` }); await sleep(5000); }
+  if (process.env.STEPS) await (await import(path.resolve(process.env.STEPS))).default({ page, sleep, cli, data });
   if (process.env.SHOT) fs.writeFileSync(process.env.SHOT, Buffer.from((await page("Page.captureScreenshot", { format: "png" })).data, "base64"));
   await sleep(WARM * 1000); const c0 = calls, first = snap(), t0 = Date.now(), mem = {}; let last = first;
   while (Date.now() - t0 < W * 1000) { await sleep(5000); last = snap(); for (const [k, o] of Object.entries(last)) (mem[k] ??= []).push([o.mb, o.n]); }
