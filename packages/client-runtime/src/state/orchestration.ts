@@ -268,6 +268,10 @@ export function createOrchestrationEnvironmentAtoms<R, E>(
       label: "environment-data:orchestration:force-stop-thread",
       tag: ORCHESTRATION_V2_WS_METHODS.forceStopThread,
     }),
+    withdrawSteer: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:orchestration:withdraw-steer",
+      tag: ORCHESTRATION_V2_WS_METHODS.withdrawSteer,
+    }),
     turnItem: (target: {
       readonly environmentId: EnvironmentId;
       readonly input: OrchestrationV2GetTurnItemInput;
