@@ -125,7 +125,9 @@ compose() {
   last=$(g rev-parse -q --verify "refs/heads/patched/$channel") || last=
   if [[ -z $last ]]; then
     result=$now
-  elif [[ $(g rev-parse "$last^{tree}") == "$tree" ]] && g merge-base --is-ancestor "$up" "$last"; then
+  # The same code with other patches named as left out is another version: the workflow reads them from the message.
+  elif [[ $(g rev-parse "$last^{tree}") == "$tree" ]] && g merge-base --is-ancestor "$up" "$last" &&
+    [[ $(g log -1 --format=%B "$last") == *"Left out by a conflict: ${out[*]:-none}"$'\n'* ]]; then
     result=$last
   else
     # GitHub Actions names the app after it.
