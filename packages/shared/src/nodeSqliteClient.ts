@@ -1044,18 +1044,25 @@ const makeReader = Effect.fnUntraced(function* (
 
 // A checkpoint copies WAL pages into the database and syncs it. On the writer's thread every
 // write would wait for that sync, so a second connection checkpoints beside the writes.
+// SQLite syncs inside the first commit after a checkpoint empties the WAL, so checkpoint only a WAL
+// this long; the age limit below just syncs a shorter one.
 const CHECKPOINT_FRAMES = 4_000;
+// While another program keeps the disk busy that commit would hold every write for seconds, so
+// a slow sync postpones the checkpoint until the disk recovers or the WAL reaches this length.
+const SLOW_SYNC_MS = 250;
+const SLOW_CHECKPOINT_FRAMES = 20_000;
 // Under synchronous=NORMAL, app crashes lose nothing (WAL stays in the OS page cache), while
-// power loss or a kernel panic can roll back commits since the last completed checkpoint without
-// corruption. This targets a 30 s sync attempt; a pinned reader can delay sync indefinitely.
+// power loss or a kernel panic can roll back commits since the last completed sync without
+// corruption. This targets a 30 s sync attempt.
 const CHECKPOINT_MAX_AGE_MS = 30_000;
 const CHECKPOINT_NOTIFY_MS = 50;
 // If checkpoints fall behind constant writes, the writer checkpoints itself, delaying writes only.
-// Sized well above CHECKPOINT_FRAMES because PASSIVE runs during active writes leave a tail that
-// grows the WAL across passes until a quiet gap lets it reset.
-const WRITER_BACKSTOP_FRAMES = 20_000;
+// Sized well above SLOW_CHECKPOINT_FRAMES because PASSIVE runs during active writes leave a tail
+// that grows the WAL across passes until a quiet gap lets it reset.
+const WRITER_BACKSTOP_FRAMES = 40_000;
 
 const checkpointWorkerSource = `
+const { closeSync, fsyncSync, openSync } = require("node:fs");
 const { parentPort, workerData } = require("node:worker_threads");
 const { DatabaseSync } = require("node:sqlite");
 let db;
@@ -1063,6 +1070,18 @@ let frames;
 let passive;
 let deadline;
 let lastAttempt = 0;
+const syncWal = () => {
+  const startedAt = performance.now();
+  // Windows needs write access to sync. SQLite locks no WAL bytes, so closing this drops no lock.
+  // location() follows symlinks, as SQLite does to name the WAL.
+  const wal = openSync(db.location() + "-wal", "r+");
+  try {
+    fsyncSync(wal);
+  } finally {
+    closeSync(wal);
+  }
+  return performance.now() - startedAt;
+};
 const check = (force) => {
   if (db === undefined) {
     db = new DatabaseSync(workerData.filename);
@@ -1079,7 +1098,8 @@ const check = (force) => {
   const attempted = added >= workerData.frames || (force && state.log > state.checkpointed);
   if (attempted) {
     lastAttempt = state.log;
-    passive.get();
+    const slow = syncWal() > workerData.slowSyncMs;
+    if (state.log >= (slow ? workerData.slowFrames : workerData.frames)) passive.get();
     state = frames.get();
     if (state.log >= 0 && state.log < lastAttempt) lastAttempt = 0;
   }
@@ -1088,9 +1108,12 @@ const check = (force) => {
     clearTimeout(deadline);
     deadline = undefined;
   }
-  // Retry even if a reader pinned frame zero and writes have stopped.
-  if (pending) deadline ??= setTimeout(() => run(true), workerData.maxAgeMs);
-  else lastAttempt = 0;
+  // Retry a long WAL even if a reader pinned frame zero and writes have stopped. A short one is
+  // synced by now, and the next write starts its timer again.
+  if (pending && !(force && state.log < workerData.frames)) {
+    deadline ??= setTimeout(() => run(true), workerData.maxAgeMs);
+  }
+  if (!pending) lastAttempt = 0;
   parentPort.postMessage({ type: "checked", log: state.log, checkpointed: state.checkpointed });
 };
 const run = (force) => {
@@ -1132,6 +1155,8 @@ const startCheckpointWorker = Effect.fnUntraced(function* (filename: string) {
         workerData: {
           filename,
           frames: CHECKPOINT_FRAMES,
+          slowFrames: SLOW_CHECKPOINT_FRAMES,
+          slowSyncMs: SLOW_SYNC_MS,
           maxAgeMs: CHECKPOINT_MAX_AGE_MS,
         },
       }),
