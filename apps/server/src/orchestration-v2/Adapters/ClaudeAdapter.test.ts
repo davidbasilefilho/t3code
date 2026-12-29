@@ -1641,6 +1641,43 @@ describe("ClaudeAdapter query policy, launch args, MCP config & redaction", () =
     }).pipe(Effect.provide(layerAdapterTest)),
   );
 
+  it.effect("a message written after an agent's runs on the process prepared for it", () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const configDir = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-claude-ahead-" });
+      const projectDir = path.join(configDir, "projects", "-workspace");
+      yield* fileSystem.makeDirectory(projectDir, { recursive: true });
+      yield* fileSystem.writeFileString(
+        path.join(projectDir, "native-thread-ahead.jsonl"),
+        `{"type":"user","message":{"role":"user","content":"hello"},"sessionId":"native-thread-ahead"}\n`,
+      );
+      const h = yield* makeClaudeHarness({
+        environment: { CLAUDE_CONFIG_DIR: configDir },
+        promptSuggestions: Effect.succeed(true),
+        query: { sessionId: "native-thread-ahead" },
+      });
+      const prepare = h.runtime.prepareTurn!({
+        appThread: h.thread.appThread,
+        threadId: h.threadId,
+        providerThread: h.providerThread,
+        modelSelection: CLAUDE_TEST_MODEL_SELECTION,
+        runtimePolicy: CLAUDE_TEST_RUNTIME_POLICY,
+      });
+      const later = { providerTurnOrdinal: 2, nativeThreadHasTurns: true } as const;
+      yield* h.startTurn("report", { ...later, createdBy: "agent", creationSource: "mcp" });
+      yield* h.finishTurn();
+      assert.isFalse(h.claude.latestOptions()?.promptSuggestions);
+      yield* prepare;
+      assert.equal(h.claude.processCount(), 2);
+      assert.isTrue(h.claude.latestOptions()?.promptSuggestions);
+      yield* prepare;
+      yield* h.startTurn("continue", { ...later, providerTurnOrdinal: 3 });
+      assert.equal(h.claude.processCount(), 2);
+      assert.equal(h.claude.latestOptions()?.resume, "native-thread-ahead");
+    }).pipe(Effect.provide(layerAdapterTest)),
+  );
+
   it.effect(
     "a thread moved to an instance whose Claude home has no transcript for its session does not resume that session",
     () =>
