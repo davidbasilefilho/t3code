@@ -142,6 +142,16 @@ export function threadSteersDuringCompaction(
   );
 }
 
+/** Whether the thread's agent gives back a steer it has not read, so it can be edited. */
+export function threadCanWithdrawSteer(
+  projection: ProviderSessionSource | null | undefined,
+): boolean {
+  if (projection == null) return false;
+  return (
+    resolveThreadProviderSession(projection)?.capabilities.turns.canWithdrawUnreadSteer === true
+  );
+}
+
 function supportsSteering(turns: OrchestrationV2ProviderCapabilities["turns"]): boolean {
   return (
     turns.supportsActiveSteering ||
