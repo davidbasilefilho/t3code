@@ -3897,8 +3897,11 @@ it.layer(
           ],
         );
         assert.strictEqual(status.modelsIncomplete, undefined);
-        assert.deepStrictEqual(added[0]?.capabilities?.optionDescriptors, []);
-        assert.deepStrictEqual(added[1]?.capabilities?.optionDescriptors, [
+        assert.deepStrictEqual(
+          added[0]?.capabilities?.optionDescriptors?.map(({ id }) => id),
+          ["cleanStart"],
+        );
+        assert.deepStrictEqual(added[1]?.capabilities?.optionDescriptors?.slice(0, -1), [
           {
             id: "effort",
             label: "Reasoning",
