@@ -1,3 +1,4 @@
+import { isCleanStart } from "@t3tools/shared/cleanStart";
 import { LISTENER_OWNER_ENV, listenerOwner } from "@t3tools/provider-core/server/listenerOwner";
 import { imageMimeTypeFromBytes } from "@t3tools/shared/image";
 import * as HostProcess from "@t3tools/shared/HostProcess";
@@ -54,6 +55,7 @@ import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
+import { piCleanStart } from "./cleanStart.ts";
 import * as ProviderHost from "@t3tools/provider-core/server/ProviderHost";
 import {
   canSuggestPrompt,
@@ -90,7 +92,7 @@ import {
   makeProviderFailure,
   makeProviderRetryTurnItem,
 } from "@t3tools/provider-core/server/failure";
-import { turnScopedSelectionTransition } from "@t3tools/provider-core/server/selectionTransition";
+import { cleanStartSelectionTransition } from "@t3tools/provider-core/server/selectionTransition";
 import {
   findReportedPiModel,
   makePiRpcConnection,
@@ -491,8 +493,8 @@ export const makePiAdapter = Effect.fn("makePiAdapter")(function* (options: PiAd
     getCapabilities: Effect.fn("PiAdapter.getCapabilities")(function () {
       return Effect.succeed(PiProviderCapabilities);
     }),
-    planSelectionTransition: Effect.fn("PiAdapter.planSelectionTransition")(function () {
-      return Effect.succeed(turnScopedSelectionTransition());
+    planSelectionTransition: Effect.fn("PiAdapter.planSelectionTransition")(function (transition) {
+      return Effect.succeed(cleanStartSelectionTransition(transition));
     }),
     openSession: Effect.fn("PiAdapter.openSession")(function* (
       input: ProviderAdapter.ProviderAdapterOpenSessionInput,
@@ -524,6 +526,31 @@ export const makePiAdapter = Effect.fn("makePiAdapter")(function* (options: PiAd
       if (!resolvedLaunchArgs.ok) {
         return yield* protocolError(resolvedLaunchArgs.message);
       }
+      const { launchArgs, environment } = isCleanStart(input.modelSelection)
+        ? yield* piCleanStart({
+            cleanDir: path.join(
+              host.paths.stateDir,
+              "providers",
+              "pi",
+              options.instanceId,
+              "clean",
+            ),
+            cwd,
+            launchArgs: resolvedLaunchArgs.args,
+            environment: options.environment,
+          }).pipe(
+            Effect.provideService(FileSystem.FileSystem, fileSystem),
+            Effect.provideService(Path.Path, path),
+            Effect.mapError(
+              (cause) =>
+                new ProviderAdapter.ProviderAdapterOpenSessionError({
+                  driver: PI_PROVIDER,
+                  providerSessionId: input.providerSessionId,
+                  cause,
+                }),
+            ),
+          )
+        : { launchArgs: resolvedLaunchArgs.args, environment: options.environment };
       // A relative --session-dir yields a cwd-relative sessionFile; a moved thread must still find it.
       const stateSessionFile = (stateData: unknown) => {
         const file = recordString(stateData, "sessionFile");
@@ -554,10 +581,10 @@ export const makePiAdapter = Effect.fn("makePiAdapter")(function* (options: PiAd
         const connectionScope = yield* Scope.fork(scope, "sequential");
         return yield* Effect.gen(function* () {
           const launch = buildPiRpcLaunch({
-            launchArgs: resolvedLaunchArgs.args,
+            launchArgs,
             // PortScanner.AGENT_THREAD_ENV, as a literal because this package cannot reach apps/server.
             environment: {
-              ...options.environment,
+              ...environment,
               ...ProviderAdapter.runtimePolicyEnvironment(input.runtimePolicy),
               T3CODE_THREAD_ID: input.threadId,
               [LISTENER_OWNER_ENV]: listenerOwner(input.providerSessionId),
@@ -3397,8 +3424,8 @@ export const makePiAdapter = Effect.fn("makePiAdapter")(function* (options: PiAd
         providerThreadCreatedAt: DateTime.Utc,
       ) {
         const forkLaunch = buildPiRpcLaunch({
-          launchArgs: resolvedLaunchArgs.args,
-          environment: options.environment,
+          launchArgs,
+          environment,
           mcpSession: undefined,
           extensionPath: undefined,
           shortLived: true,
@@ -3520,12 +3547,12 @@ export const makePiAdapter = Effect.fn("makePiAdapter")(function* (options: PiAd
         readonly environment?: NodeJS.ProcessEnv;
       }) {
         const launch = buildPiRpcLaunch({
-          launchArgs: resolvedLaunchArgs.args,
+          launchArgs,
           shortLived: true,
           ...(copyInput.liveLike === true
             ? {
                 environment: {
-                  ...options.environment,
+                  ...environment,
                   ...copyInput.environment,
                   T3CODE_THREAD_ID: input.threadId,
                 },
@@ -3535,7 +3562,7 @@ export const makePiAdapter = Effect.fn("makePiAdapter")(function* (options: PiAd
                 runtimeMode: "full-access" as const,
               }
             : {
-                environment: options.environment,
+                environment,
                 mcpSession: undefined,
                 extensionPath: undefined,
                 disableExtensions: true,

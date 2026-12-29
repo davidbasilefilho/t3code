@@ -107,6 +107,25 @@ describe("Antigravity process environment", () => {
     });
   });
 
+  it("points a clean start at a folder without the user's configuration", () => {
+    const spawn = buildAntigravityAcpSpawnInput({
+      installation: { executablePath: "/usr/bin/agy" },
+      profile,
+      cwd: "/project",
+      baseEnv: {},
+      cleanStart: true,
+    });
+    const clean = `${profile.geminiHome}/clean`;
+    expect(spawn.args).toEqual([
+      "acp",
+      "--gemini-dir",
+      clean,
+      "--app-data-dir",
+      "../antigravity-acp",
+    ]);
+    expect(spawn.env?.GEMINI_HOME).toBe(clean);
+  });
+
   it("passes only the configured method's credential and keeps the GCP pair out of the environment", () => {
     const baseEnv = { PATH: "/usr/bin", GOOGLE_API_KEY: "ambient-key" };
     const spawnFor = (auth: AntigravityAuthConfig) =>

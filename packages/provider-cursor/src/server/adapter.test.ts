@@ -2038,6 +2038,13 @@ describe("CursorAdapter", () => {
       });
       assert.notInclude(options.local?.settingSources ?? [], "project");
     }
+    const clean = makeCursorAgentOptions({
+      ...input,
+      modelSelection: { ...input.modelSelection, options: [{ id: "cleanStart", value: true }] },
+      runtimePolicy: { ...policy, runtimeMode: "full-access" },
+    });
+    assert.deepEqual(clean.local?.settingSources, ["project", "team", "mdm"]);
+    assert.isUndefined(clean.model?.params);
   });
 
   it.effect.skipIf(!symlinksSupported)(
