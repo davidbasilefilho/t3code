@@ -770,6 +770,27 @@ describe("ClaudeAdapter query policy, launch args, MCP config & redaction", () =
     assert.isNull(bare.extraArgs?.["plugin-dir"]);
   });
 
+  it("keeps the user's configuration out of a clean start", () => {
+    const options = ClaudeAdapter.makeClaudeQueryOptions({
+      modelSelection: {
+        ...CLAUDE_TEST_MODEL_SELECTION,
+        options: [{ id: "cleanStart", value: true }],
+      },
+      nativeThreadId: "native-clean-start",
+      resume: false,
+      cwd: "/workspace",
+      settings: {
+        ...AUTO_COMPACT_CLAUDE_SETTINGS,
+        launchArgs: '--plugin-dir ./a --mcp-config ./mcp.json --append-system-prompt "MY RULE"',
+      },
+    });
+    assert.isNull(options.extraArgs?.["safe-mode"]);
+    assert.isTrue(options.strictMcpConfig);
+    assert.isUndefined(options.extraArgs?.["mcp-config"]);
+    assert.isUndefined(options.plugins);
+    assert.notInclude((options.systemPrompt as { readonly append?: string }).append, "MY RULE");
+  });
+
   it("makes a resumed Claude session wait for its MCP servers before the first request", () => {
     const appThread = {
       lineage: {

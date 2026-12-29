@@ -17,6 +17,7 @@ import {
 } from "@t3tools/provider-core/server/maintenanceResolver";
 import type { ProviderMaintenanceManagedAction } from "@t3tools/provider-core/server/maintenance";
 import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
+import { withCleanStartOption } from "@t3tools/shared/cleanStart";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import {
   NodeRuntimeUnavailableError,
@@ -600,6 +601,7 @@ export const AntigravityDriver: ProviderDriver<
           return withVersionAdvisory({
             snapshot: {
               ...snapshot,
+              models: snapshot.models.map(withCleanStartOption),
               setup: {
                 ...snapshot.setup,
                 canAuthenticate: snapshot.setup?.canAuthenticate ?? true,
@@ -629,6 +631,7 @@ export const AntigravityDriver: ProviderDriver<
       cwd: string,
       baseEnv: NodeJS.ProcessEnv,
       profileMcpLogFile?: string,
+      cleanStart = false,
     ): Effect.fn.Return<
       {
         readonly executable: AntigravityInstallation.AntigravityExecutable;
@@ -710,6 +713,7 @@ export const AntigravityDriver: ProviderDriver<
           baseEnv,
           auth,
           logFile,
+          cleanStart,
         }),
       };
     });
@@ -781,6 +785,7 @@ export const AntigravityDriver: ProviderDriver<
           ? processEnvironment
           : { ...processEnvironment, ...threadEnvironment },
         profileMcpLogFile,
+        input.cleanStart,
       );
       const { makeAntigravityAcpRuntime } = yield* loadAcpSupport;
       const runtime = yield* makeAntigravityAcpRuntime({
