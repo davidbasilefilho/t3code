@@ -246,7 +246,7 @@ take() {
 
 # tell <text>: a notification that waits for me. A normal one leaves the screen after 16 seconds.
 tell() {
-  notify-send -h boolean:omarchy-sticky:true 'T3 Code' "$1" || :
+  notify-send -h boolean:omarchy-sticky:true "${@:2}" 'T3 Code' "$1" || :
 }
 
 # The queue the sessions on this PC share for heavy work (holyagent-cli lease).
@@ -444,7 +444,8 @@ news() {
   success\ *) ;;
   failure\ *)
     [[ $(cat "$home/failed-checks" 2>/dev/null) == "$checks" ]] ||
-      tell "Saiu uma nightly nova, mas a minha versão dela falhou no GitHub, nos testes ou na compilação: ${checks#* }"
+      # Transient: a run that passed on a second try must not have its failure shown again after a new login.
+      tell "Saiu uma nightly nova, mas a minha versão dela falhou no GitHub, nos testes ou na compilação: ${checks#* }" -h boolean:transient:true
     echo "$checks" >"$home/failed-checks"
     return 0
     ;;
