@@ -89,10 +89,12 @@ function isPathWord(
 
 // News style writes millions, billions and trillions as `$40mn`, `£1.2bn` and `$3tn`.
 // The lookahead stops a long run of separators from being retried at every length.
-const NUMBER = String.raw`\p{Nd}[\p{Nd},._٫٬]*(?![\p{Nd},._٫٬])`;
+// `String.raw` text is bundled as written, so characters beyond Latin-1 are escaped here to keep
+// their whole chunk out of UTF-16.
+const NUMBER = String.raw`\p{Nd}[\p{Nd},._\u066b\u066c]*(?![\p{Nd},._\u066b\u066c])`;
 const AMOUNT = String.raw`${NUMBER}(?:[kK]|[mMbBtT]n?|[eE]\p{Nd}+)?`;
 const CURRENCY_AMOUNT_QUERY = new RegExp(
-  String.raw`^[.٫]?${AMOUNT}(?:[-–]\p{Sc}?(?:${AMOUNT})?)?(?:\+[\p{L}\p{M}]*|%)?(?:\/\p{Sc}?(?:${NUMBER})?[\p{L}\p{M}]*)*[.,;:!?\p{Pe}*~"'«“‘‹’”»›…]*$`,
+  String.raw`^[.\u066b]?${AMOUNT}(?:[-\u2013]\p{Sc}?(?:${AMOUNT})?)?(?:\+[\p{L}\p{M}]*|%)?(?:\/\p{Sc}?(?:${NUMBER})?[\p{L}\p{M}]*)*[.,;:!?\p{Pe}*~"'«\u201c\u2018\u2039\u2019\u201d»\u203a\u2026]*$`,
   "u",
 );
 
