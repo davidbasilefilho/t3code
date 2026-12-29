@@ -1,4 +1,3 @@
-# /home/basile/.config/systemd/user/t3code-fork-feed.service
 [Unit]
 Description=T3 Code: onde o app procura a minha versão nova
 
