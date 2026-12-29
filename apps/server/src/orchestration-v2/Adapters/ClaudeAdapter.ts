@@ -4469,15 +4469,22 @@ export function isClaudePromptUuid(value: string): value is NonNullable<SDKUserM
   return /^[^-]+-[^-]+-[^-]+-[^-]+-[^-]+$/.test(value);
 }
 
+/** The part of a steer's uuid shared by every time it is sent. */
+const CLAUDE_STEER_UUID_PREFIX_LENGTH = 24;
+
 /** Derived, so a restarted server can find the steer in Claude's transcript. */
 function claudeSteerUuid(steer: {
   readonly providerTurnId: ProviderTurnId;
   readonly messageId: MessageId;
+  readonly sentAt?: DateTime.Utc | undefined;
 }): NonNullable<SDKUserMessage["uuid"]> {
-  const hex = NodeCrypto.createHash("sha256")
-    .update(`${steer.providerTurnId}\0${steer.messageId}`)
-    .digest("hex");
-  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-8${hex.slice(13, 16)}-8${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
+  const hash = (text: string) => NodeCrypto.createHash("sha256").update(text).digest("hex");
+  const key = `${steer.providerTurnId}\0${steer.messageId}`;
+  const hex = hash(key);
+  // Claude silently drops a prompt whose uuid it has seen, also one it was asked to give back.
+  const sending =
+    steer.sentAt === undefined ? hex : hash(`${key}\0${DateTime.formatIso(steer.sentAt)}`);
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-8${hex.slice(13, 16)}-8${hex.slice(17, 20)}-${sending.slice(20, 32)}`;
 }
 
 type ClaudeAssistantContentBlock = SDKAssistantMessage["message"]["content"][number];
@@ -7798,9 +7805,10 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
     readSteers: Effect.fn("ClaudeAdapter.readSteers")(function* ({ cwd, providerThread, steers }) {
       const nativeThreadId = providerThread.nativeThreadRef?.nativeId;
       if (nativeThreadId == null) return [];
-      const recorded = new Set(yield* recordedSteers(cwd, nativeThreadId));
+      const withoutSending = (uuid: string) => uuid.slice(0, CLAUDE_STEER_UUID_PREFIX_LENGTH);
+      const recorded = new Set((yield* recordedSteers(cwd, nativeThreadId)).map(withoutSending));
       return steers.flatMap((steer) =>
-        recorded.has(claudeSteerUuid(steer)) ? [steer.messageId] : [],
+        recorded.has(withoutSending(claudeSteerUuid(steer))) ? [steer.messageId] : [],
       );
     }),
     openSession: Effect.fn("ClaudeAdapter.openSession")(
@@ -18699,6 +18707,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             const steerUuid = claudeSteerUuid({
               providerTurnId: turnInput.providerTurnId,
               messageId: turnInput.message.messageId,
+              sentAt: turnInput.sentAt,
             });
             const pdfReservation = yield* reserveClaudePdfBudget(
               pdfBudgets.get(existing.nativeThreadId) ??

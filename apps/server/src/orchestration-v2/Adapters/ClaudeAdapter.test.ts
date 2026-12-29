@@ -387,6 +387,7 @@ const makeClaudeHarness = Effect.fn("ClaudeAdapter.test.makeHarness")(function* 
       readonly creationSource?: ProviderAdapter.ProviderAdapterTurnMessage["creationSource"];
       readonly scheduledTaskId?: ScheduledTaskId;
       readonly requeuedIfUnread?: boolean;
+      readonly sentAt?: DateTime.Utc;
     } = {},
   ) =>
     harness.session.steerTurn({
@@ -398,6 +399,7 @@ const makeClaudeHarness = Effect.fn("ClaudeAdapter.test.makeHarness")(function* 
         nativeTurnId: `turn:${turn.attemptId}`,
       }),
       ...(opts.requeuedIfUnread === undefined ? {} : { requeuedIfUnread: opts.requeuedIfUnread }),
+      ...(opts.sentAt === undefined ? {} : { sentAt: opts.sentAt }),
       message: {
         createdBy: "user",
         creationSource: opts.creationSource ?? "web",
@@ -5227,12 +5229,21 @@ describe("ClaudeAdapter skills, steering & model/selection updates", () => {
       // Claude took the second one off its queue first; the third was read before asking.
       assert.deepEqual(outcomes, [true, false, false]);
       assert.deepEqual(asked, uuids.slice(0, 2));
-      yield* h.claude.emitAndWait(F.assistantText("Done.", { userMessageUuids: [uuids[1]!] }));
+      // Claude ignores a uuid it has seen, so the edited steer needs another one to arrive.
+      yield* h.steerTurn(turn, "unread, edited", {
+        messageId: ids[0]!,
+        sentAt: DateTime.makeUnsafe("2026-01-01T00:00:01.000Z"),
+      });
+      const resent = h.claude.promptUuid(4);
+      assert.notEqual(resent, uuids[0]);
+      yield* h.claude.emitAndWait(
+        F.assistantText("Done.", { userMessageUuids: [uuids[1]!, resent] }),
+      );
       assert.equal((yield* h.finishTurn()).status, "completed");
       const statuses = Object.fromEntries(
         h.harness.eventsOf("steer.updated").map((e) => [e.messageId, e.status]),
       );
-      assert.deepEqual(statuses, { unread: "pending", taken: "completed", read: "completed" });
+      assert.deepEqual(statuses, { unread: "completed", taken: "completed", read: "completed" });
     }).pipe(Effect.provide(layerAdapterTest)),
   );
 
