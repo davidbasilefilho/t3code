@@ -209,6 +209,7 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
       viewedIdlePolicy: () => ({ timeoutMs: 8 * 60 * 1000, invalidated: Effect.never }),
       getCapabilities: () => Effect.succeed(ClaudeProviderCapabilities),
       planSelectionTransition: () => Effect.succeed(turnScopedSelectionTransition()),
+      hasReadSteers: true,
       loadModule: () => import("../../orchestration-v2/Adapters/ClaudeAdapter.ts"),
       create: ({ createClaudeAdapter }) =>
         createClaudeAdapter(
