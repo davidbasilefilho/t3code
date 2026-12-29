@@ -1,2 +1,4 @@
 # Patches the original made needless in another way than by merging their pull request: "<branch> <its commit>".
 # A channel that holds the commit goes without the patch.
+mine/48-imported-context-size 7be602bad22b39d7d125075aac50c5210c8724fd
+mine/80-read-message-not-sent-again a72ec0334a3e293f0c3cb3821fb7f8b5a3310d3b
