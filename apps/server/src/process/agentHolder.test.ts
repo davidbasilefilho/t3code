@@ -93,6 +93,29 @@ it.layer(NodeServices.layer, { excludeTestServices: true })("AgentHolders", (it)
     }),
   );
 
+  it("reads again only the latest message and the work still running", () => {
+    const journal = [
+      { type: "system", subtype: "init" },
+      { type: "stream_event", event: { type: "message_start" }, parent_tool_use_id: null },
+      { type: "assistant", message: { content: [{ type: "text", text: "settled" }] } },
+      { type: "assistant", message: { content: [{ type: "tool_use", id: "ended" }] } },
+      { type: "assistant", message: { content: [{ type: "tool_use", id: "agent" }] } },
+      { type: "system", subtype: "task_started", task_id: "1", tool_use_id: "ended" },
+      { type: "system", subtype: "task_started", task_id: "2", tool_use_id: "agent" },
+      { type: "user", message: { content: [{ type: "tool_result", tool_use_id: "agent" }] } },
+      { type: "assistant", message: { content: [{ type: "text" }] }, parent_tool_use_id: "agent" },
+      { type: "system", subtype: "background_tasks_changed", tasks: [{ task_id: "2" }] },
+      { type: "result" },
+      { type: "stream_event", event: { type: "message_start" }, parent_tool_use_id: null },
+      { type: "result" },
+    ].map((line) => `${JSON.stringify(line)}\n`);
+    const kept = AgentHolder.unsettledOutput(Buffer.from(`${journal.join("")}{"cut`));
+    assert.equal(
+      kept.toString(),
+      `${[0, 4, 6, 7, 8, 9, 11, 12].map((index) => journal[index]).join("")}{"cut`,
+    );
+  });
+
   it.effect("ends the agent when its directory is gone", (context) =>
     Effect.gen(function* () {
       if ((yield* HostProcess.Platform) !== "linux") return context.skip();
