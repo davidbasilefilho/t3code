@@ -36,6 +36,19 @@ The head of the file lists the settings. `DB` is a copy of a real `statev2.sqlit
 
 Only one of the four runs is of the exact final code (7.7 %, 106 MB); the other three also held the patch for identical tool updates below. The lab server imitated what the window sends, so the change has to be seen in the real app: opening a working thread, and the rows of the sidebar. Older figures of about 220 MB a minute had eight agents and do not compare.
 
+## Gathering the writes, 29 Dec 2026
+
+`mine/85-gather-writes`: messages of threads nobody has open wait up to 250 ms and share a commit, and a running token count that writes nothing no longer forces one. Six agents, about 252 model calls a minute, the installed build of 28 Dec with only the server changed:
+
+| Runs | Server memory | Processor | Written per minute |
+| --- | --- | --- | --- |
+| Without it (4) | 314 to 348 MB | about 12 % | 160 to 220 MB |
+| Waiting only, 250 ms (3) | 290 to 320 MB | | 140 to 141 MB |
+| Both parts, 250 ms (3) | 311 to 325 MB | 11.6 to 11.9 % | 94 to 98 MB |
+| Both parts, 1,000 ms (1) | 297 MB | 11.2 % | 91 MB |
+
+A longer wait gives little more, so 250 ms stays. Of the commits forced before the second part, 830 of 949 came from token counts.
+
 ## Leads not tried yet
 
 - The window closed to the tray is only hidden and keeps its memory (about 190 MB in a run, 330 MB after an hour of use). It could be closed for real after some seconds and made again from the tray. The notices of finished threads are sent by the window, so they would have to come from the main process.
@@ -48,7 +61,7 @@ Only one of the four runs is of the exact final code (7.7 %, 106 MB); the other 
   - Growth over hours: 375 MB after 56 minutes, 79 MB of it outside the heap. Compare heap snapshots from early and late.
   - Each idle worker costs about 11 MB; the checkpoint worker does little and could join another.
 - Server writes:
-  - A gather time above 250 ms for threads nobody reads (`T3CODE_PROVIDER_COMMIT_GATHER_MS`): 3,170 page writes landed on 362 different pages.
+  - Of the commits still forced early, most come from `node.updated`.
   - More kinds of progress on the cheap path, assistant messages first.
   - `patches/untried-duplicate-tool-snapshot.patch`: 151 MB a minute in one run, within the spread.
 - With the window hidden behind a game, its open thread could count as unread too. Whether the window knows that it is hidden was not checked.
