@@ -248,7 +248,7 @@ take() {
 
 # tell <text>: a notification that waits for me. A normal one leaves the screen after 16 seconds.
 tell() {
-  notify-send -h boolean:omarchy-sticky:true "${@:2}" 'T3 Code' "$1" || :
+  notify-send -h boolean:omarchy-sticky:true 'T3 Code' "$1" || :
 }
 
 # The queue the sessions on this PC share for heavy work (holyagent-cli lease).
@@ -432,23 +432,18 @@ news() {
   # It installs itself once the PC is idle, and I would lose what these patches do, the careful restart among them.
   left=$(paste -sd ' ' "$home/nightly-left-out")
   left=${left// /, }
+  # No notice on the desktop for any of these: a session repairs them, and I can do nothing about them.
   if [[ -n $left ]]; then
-    [[ $left == "$(cat "$home/left-told" 2>/dev/null)" ]] ||
-      tell "A nightly $version mudou o mesmo código que alguns dos meus patches, então não montei a minha versão dela. Falta ajustar: $left."
-    echo "$left" >"$home/left-told"
+    echo "A nightly $version mudou o mesmo código que alguns dos meus patches. Falta ajustar: $left." >&2
     return 0
   fi
-  rm -f "$home/left-told"
   # Only a version GitHub Actions checked and built. While it works, the next round of the timer asks again.
   checks=$(gh api "repos/$me/t3code/commits/$(g rev-parse refs/heads/patched/nightly)/status" \
     -q '.statuses[0] | "\(.state) \(.target_url)"' 2>/dev/null) || return 0
   case $checks in
   success\ *) ;;
   failure\ *)
-    [[ $(cat "$home/failed-checks" 2>/dev/null) == "$checks" ]] ||
-      # Transient: a run that passed on a second try must not have its failure shown again after a new login.
-      tell "Saiu uma nightly nova, mas a minha versão dela falhou no GitHub, nos testes ou na compilação: ${checks#* }" -h boolean:transient:true
-    echo "$checks" >"$home/failed-checks"
+    echo "A minha versão da nightly $version falhou no GitHub: ${checks#* }" >&2
     return 0
     ;;
   *) return 0 ;;
@@ -457,7 +452,7 @@ news() {
   # Whoever measures on this PC holds a new version back with this file.
   [[ ! -e $home/hold-build ]] || return 0
   download >/dev/null && [[ -f $file ]] || {
-    tell 'Saiu uma nightly nova, mas não consegui baixar a minha versão dela.'
+    echo "Não consegui baixar a minha versão da nightly $version." >&2
     return 1
   }
   # The app compares only the numbers of the nightlies, so it would never take this one. `idle` does.
