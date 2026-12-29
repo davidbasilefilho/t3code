@@ -18,6 +18,7 @@ import { loadRepoEnv } from "../../scripts/lib/public-config";
 import { resolveTaggedSourceVersion } from "../../scripts/lib/tagged-source-version";
 import { testWorkerLimit } from "../../packages/shared/src/testing/workerLimit";
 import { thirdPartyLicensesPlugin } from "../../scripts/lib/third-party-licenses";
+import { asciiTaggedTemplatesPlugin } from "./vite/asciiTaggedTemplates";
 import { desktopFrontendPlugin } from "./vite/desktopFrontend";
 import { tailwindPlugins } from "./vite/tailwind";
 import { warmBundledDevPlugin } from "./vite/warmBundledDev";
@@ -446,6 +447,7 @@ export default defineConfig(({ command, mode }) => {
       chunkCycleGuardPlugin(),
       dropUnreferencedAssetsPlugin(),
       wholeCjkFontsOnlyPlugin(),
+      asciiTaggedTemplatesPlugin(),
       builtDev
         ? undefined
         : thirdPartyLicensesPlugin({
@@ -570,6 +572,8 @@ export default defineConfig(({ command, mode }) => {
       rolldownOptions: {
         input: ["index.html", "epub-preview.html"],
         output: {
+          // One non-Latin-1 character makes V8 store a chunk's whole source as UTF-16.
+          charset: "ascii",
           // PDF.js resolves decoder modules and ICC data relative to wasmUrl.
           assetFileNames: (asset) =>
             asset.originalFileNames.some((path) => /[/\\]pdfjs-dist[/\\]wasm[/\\]/.test(path))
