@@ -429,6 +429,26 @@ const run = Effect.fn("Story.run")(function* (
         }
         return;
       }
+      case "WithdrawSteer": {
+        const threadId = resolve(step.threadId);
+        touched.add(threadId);
+        const { messages } = yield* projectionOf(orchestrator, threadId);
+        const message = messages.findLast((candidate) => candidate.text === step.text);
+        if (message === undefined) {
+          return yield* new StepFailed({ message: `no message "${step.text}"`, label: threadId });
+        }
+        const { outcome } = yield* orchestrator
+          .withdrawSteer({ threadId, messageId: message.id })
+          .pipe(Effect.mapError((cause) => new StepFailed({ message: cause.message })));
+        if (outcome !== step.outcome) {
+          return yield* new StepFailed({
+            message: "unexpected withdrawal outcome",
+            expected: step.outcome,
+            actual: outcome,
+          });
+        }
+        return yield* settle;
+      }
       case "ResumeQueuedRuns": {
         yield* orchestrator.resumeQueuedRuns.pipe(
           Effect.mapError((cause) => new StepFailed({ message: cause.message })),
