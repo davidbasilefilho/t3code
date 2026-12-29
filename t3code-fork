@@ -596,6 +596,8 @@ swap() {
   if ((opened == 0)); then
     rm -f "$home/failed-install"
     withdraw
+    # Each copy also makes the app write the pages it changes to new places.
+    keep_newest "$home/backups" '2*' 2
     echo "O T3 Code abriu com $1. Cópia do anterior em $saved."
     rm -f "$home/resume-thread"
     return
