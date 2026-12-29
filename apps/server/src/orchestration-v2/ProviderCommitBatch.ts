@@ -506,6 +506,8 @@ export const make = Effect.fn("ProviderCommitBatch.make")(function* (
       | Effect.Effect<boolean, never, R2>
       | ((event: A) => Effect.Effect<boolean, never, R2>) = Effect.succeed(true),
     priority?: StreamPriority,
+    /** An event that waits elsewhere for its write, so it neither awaits nor hurries snapshots. */
+    waitsElsewhere: (event: A) => Effect.Effect<boolean, never, R2> = () => Effect.succeed(false),
   ) {
     const batches = Effect.isEffect(canBatch) ? () => canBatch : canBatch;
     // A report can arrive while a preceding control still has the stream paused.
@@ -578,6 +580,9 @@ export const make = Effect.fn("ProviderCommitBatch.make")(function* (
               bytes,
               false,
             );
+          } else if (signal._tag === "Event" && (yield* waitsElsewhere(signal.event))) {
+            // Earlier controls have run, and a write it still makes waits for its thread's snapshots.
+            reply = Exit.map(yield* Effect.exit(process(signal.event)), () => false);
           } else {
             if (stream.unsettled > 0) {
               stream.finishing = true;
