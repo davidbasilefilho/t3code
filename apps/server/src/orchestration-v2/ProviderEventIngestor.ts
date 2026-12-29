@@ -413,6 +413,31 @@ export const layer: Layer.Layer<
           Effect.catchTags({ ProjectionStoreThreadNotFoundError: () => Effect.undefined }),
         );
 
+    const isEndedAfter = (
+      stored:
+        | {
+            readonly status: OrchestrationV2ExecutionNode["status"];
+            readonly completedAt: DateTime.Utc | null;
+          }
+        | null
+        | undefined,
+      takenAt: DateTime.Utc,
+    ) =>
+      stored != null &&
+      !isOrchestrationV2WorkActive(stored.status) &&
+      stored.completedAt !== null &&
+      DateTime.isGreaterThan(stored.completedAt, takenAt);
+
+    const nodeEndedAfterSnapshot = Effect.fn("ProviderEventIngestor.nodeEndedAfterSnapshot")(
+      function* (node: OrchestrationV2ExecutionNode) {
+        if (!isOrchestrationV2WorkActive(node.status) || node.startedAt === null) return false;
+        const stored = (yield* projections.getThreadRecords(node.threadId, ["nodes"], {
+          nodeIds: [node.id],
+        })).nodes[0];
+        return isEndedAfter(stored, node.startedAt);
+      },
+    );
+
     /** Stop and session release end stored work directly, without passing through the event stream. */
     const endedAfterSnapshot = Effect.fn("ProviderEventIngestor.endedAfterSnapshot")(function* (
       input: ProviderEventIngestInput,
@@ -432,16 +457,15 @@ export const layer: Layer.Layer<
         const stored = yield* storedProviderTurn(endedTurn.threadId, endedTurn.id);
         return stored?.status === "interrupted" && endedTurn.status !== "interrupted";
       }
+      if (event.type === "node.updated") return yield* nodeEndedAfterSnapshot(event.node);
       const snapshot =
         event.type === "subagent.updated"
           ? event.subagent
-          : event.type === "node.updated"
-            ? event.node
-            : event.type === "turn_item.updated"
-              ? event.turnItem
-              : event.type === "provider_turn.updated"
-                ? event.providerTurn
-                : undefined;
+          : event.type === "turn_item.updated"
+            ? event.turnItem
+            : event.type === "provider_turn.updated"
+              ? event.providerTurn
+              : undefined;
       if (snapshot === undefined || !isOrchestrationV2WorkActive(snapshot.status)) return false;
       const takenAt = "updatedAt" in snapshot ? snapshot.updatedAt : snapshot.startedAt;
       if (takenAt === null) return false;
@@ -450,24 +474,15 @@ export const layer: Layer.Layer<
           ? (yield* projections.getThreadRecords(event.subagent.threadId, ["subagents"], {
               subagentIds: [event.subagent.id],
             })).subagents[0]
-          : event.type === "node.updated"
-            ? (yield* projections.getThreadRecords(event.node.threadId, ["nodes"], {
-                nodeIds: [event.node.id],
-              })).nodes[0]
-            : event.type === "turn_item.updated"
-              ? yield* projections.getTurnItem({
-                  threadId: event.turnItem.threadId,
-                  itemId: event.turnItem.id,
-                })
-              : event.type === "provider_turn.updated"
-                ? yield* storedProviderTurn(event.threadId ?? input.threadId, event.providerTurn.id)
-                : undefined;
-      return (
-        stored != null &&
-        !isOrchestrationV2WorkActive(stored.status) &&
-        stored.completedAt !== null &&
-        DateTime.isGreaterThan(stored.completedAt, takenAt)
-      );
+          : event.type === "turn_item.updated"
+            ? yield* projections.getTurnItem({
+                threadId: event.turnItem.threadId,
+                itemId: event.turnItem.id,
+              })
+            : event.type === "provider_turn.updated"
+              ? yield* storedProviderTurn(event.threadId ?? input.threadId, event.providerTurn.id)
+              : undefined;
+      return isEndedAfter(stored, takenAt);
     });
 
     /** The root turn's `turn.terminal` ends its stored provider turn; adapters need not repeat it. */
@@ -1110,6 +1125,13 @@ export const layer: Layer.Layer<
                       Effect.map((ended) => !ended),
                       Effect.orDie,
                     ),
+                    ...(input.event.type === "turn_item.updated" &&
+                      input.event.toolNode !== undefined && {
+                        onlyIfNode: nodeEndedAfterSnapshot(input.event.toolNode).pipe(
+                          Effect.map((ended) => !ended),
+                          Effect.orDie,
+                        ),
+                      }),
                   }),
                   ...(events.every((event) => decodedEvents.has(event)) && { decoded: true }),
                   guardPendingRequestCancellations,
