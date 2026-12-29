@@ -120,6 +120,7 @@ import {
   writeVideoSize,
 } from "./TimelineUserMessageRow.logic";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+import { EditSteerButton } from "./EditSteerButton";
 
 // Drawn inside the media so dark screenshots keep an edge on the dark background.
 const MEDIA_EDGE_CLASS_NAME =
@@ -1457,7 +1458,8 @@ function UserMessageDeliveryMarker({ row }: { row: Extract<TimelineRow, { kind: 
     status: row.projectedItem?.item.status,
     continuesSteer: row.continuesSteer === true,
   });
-  if (delivery === null) return null;
+  const editSteer = <EditSteerButton row={row} />;
+  if (delivery === null) return editSteer;
   const failed = delivery.state === "failed";
   const cancelled = delivery.state === "cancelled";
   const unread = delivery.state === "unread";
@@ -1472,7 +1474,7 @@ function UserMessageDeliveryMarker({ row }: { row: Extract<TimelineRow, { kind: 
   if (!delivery.isSteer || (isCaptain && problem === null)) {
     return problem === null ? null : <div className={className}>{problem}</div>;
   }
-  return (
+  const label = (
     <SharedTooltipTrigger
       render={<div className={className} data-user-message-intent={intent} />}
       label={
@@ -1494,6 +1496,13 @@ function UserMessageDeliveryMarker({ row }: { row: Extract<TimelineRow, { kind: 
       {problem ? <span aria-hidden="true">·</span> : null}
       {problem}
     </SharedTooltipTrigger>
+  );
+  if (!unread) return label;
+  return (
+    <div className="flex items-center justify-end gap-1">
+      {label}
+      {editSteer}
+    </div>
   );
 }
 

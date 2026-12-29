@@ -78,6 +78,7 @@ export const ClaudeProviderCapabilities = {
     activeSteeringInterruptsTools: false,
     // A "next" steer waits in Claude Code until the compaction ends, then joins the same turn.
     activeSteeringDuringCompaction: true,
+    canWithdrawUnreadSteer: true,
     supportsSteeringByInterruptRestart: false,
     supportsQueuedMessages: true,
     terminalStatusQuality: "strong",
@@ -208,6 +209,10 @@ export interface ClaudeAgentSdkQuerySession {
     mode: PermissionMode,
   ) => Effect.Effect<void, ClaudeAgentSdkQueryRunnerError>;
   readonly renameSession: (title: string) => Effect.Effect<void, ClaudeAgentSdkQueryRunnerError>;
+  /** Drops a queued prompt; false once Claude has taken it off its queue. */
+  readonly cancelAsyncMessage: (
+    uuid: string,
+  ) => Effect.Effect<boolean, ClaudeAgentSdkQueryRunnerError>;
   readonly stopTask: (taskId: string) => Effect.Effect<void, ClaudeAgentSdkQueryRunnerError>;
   /** Set for a CLI a previous server started. Its output waits until the turn is ready for it. */
   readonly startReplay?: () => void;

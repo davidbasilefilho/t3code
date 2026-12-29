@@ -553,6 +553,7 @@ export interface ThreadManagementServiceShape {
   readonly getThreadIdsMovingWith: Orchestrator.OrchestratorV2["Service"]["getThreadIdsMovingWith"];
   readonly hasUnreadSteer: Orchestrator.OrchestratorV2["Service"]["hasUnreadSteer"];
   readonly awaitActiveSteerDelivery: Orchestrator.OrchestratorV2["Service"]["awaitActiveSteerDelivery"];
+  readonly withdrawSteer: Orchestrator.OrchestratorV2["Service"]["withdrawSteer"];
   /**
    * Ends once a person steers the thread's turn, or at once while their last steer is unread. A
    * tool that only waits races this, as the agent reads the message after the tool returns.
@@ -3214,6 +3215,7 @@ const make = Effect.gen(function* () {
     getThreadIdsMovingWith: orchestrator.getThreadIdsMovingWith,
     hasUnreadSteer: orchestrator.hasUnreadSteer,
     awaitActiveSteerDelivery: orchestrator.awaitActiveSteerDelivery,
+    withdrawSteer: orchestrator.withdrawSteer,
     awaitUserSteer,
     getThreadProjection,
     getCheckpointContext,

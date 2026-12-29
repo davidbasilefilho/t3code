@@ -3729,6 +3729,8 @@ const layerWsRpc = (
             threadManagement.stopWorkflow(input),
           [ORCHESTRATION_V2_WS_METHODS.forceStopThread]: (input) =>
             threadManagement.forceStopThread(input),
+          [ORCHESTRATION_V2_WS_METHODS.withdrawSteer]: (input) =>
+            threadManagement.withdrawSteer(input),
           [ORCHESTRATION_V2_WS_METHODS.getWorkflowScript]: (input) =>
             readWorkflowScript({ scriptPath: input.scriptPath }),
           [ORCHESTRATION_V2_WS_METHODS.getNativeChildWork]: (input) =>

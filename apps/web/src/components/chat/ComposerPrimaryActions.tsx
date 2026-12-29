@@ -71,6 +71,8 @@ interface ComposerPrimaryActionsProps {
   canResume?: boolean;
   preserveComposerFocusOnPointerDown?: boolean;
   isEditingQueuedMessage?: boolean;
+  /** Submitting the edit also sends the message. */
+  sendsEditedQueuedMessage?: boolean;
   onSubmitMessage?: MouseEventHandler<HTMLButtonElement>;
   onResume?: () => void;
   onPreviousPendingQuestion: () => void;
@@ -321,6 +323,7 @@ export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
   canResume = false,
   preserveComposerFocusOnPointerDown = false,
   isEditingQueuedMessage = false,
+  sendsEditedQueuedMessage = false,
   onSubmitMessage,
   onResume,
   onPreviousPendingQuestion,
@@ -497,7 +500,11 @@ export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
   const submitLabel = showResume
     ? gt`Resume thread`
     : isEditingQueuedMessage
-      ? gt`Update queued message`
+      ? sendsEditedQueuedMessage
+        ? isRunning
+          ? gt`Steer message`
+          : gt`Submit message`
+        : gt`Update queued message`
       : compactsBeforeSend
         ? gt`Compact and send`
         : isQueuing
@@ -513,7 +520,7 @@ export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
         (isPreparingWorktree
           ? gt`Preparing worktree`
           : isSendBusy
-            ? isEditingQueuedMessage
+            ? isEditingQueuedMessage && !sendsEditedQueuedMessage
               ? gt`Updating queued message`
               : gt`Submitting message`
             : null));
@@ -577,9 +584,9 @@ export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
         <Spinner size="sm" aria-hidden="true" />
       ) : showResume ? (
         <PlayIcon className="size-4 fill-current" aria-hidden="true" />
-      ) : isEditingQueuedMessage ? (
+      ) : isEditingQueuedMessage && !sendsEditedQueuedMessage ? (
         <CheckIcon className="size-4" aria-hidden="true" />
-      ) : isRunning && isQueuing ? (
+      ) : isRunning && isQueuing && !isEditingQueuedMessage ? (
         <ListPlusIcon className="size-4" aria-hidden="true" />
       ) : isRunning ? (
         <CornerUpRightIcon className="size-4" aria-hidden="true" />

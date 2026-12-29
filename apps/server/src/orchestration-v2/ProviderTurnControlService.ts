@@ -481,6 +481,7 @@ export const layer: Layer.Layer<
               runId: run.id,
               providerThread: loaded.providerThread,
               providerTurnId: loaded.providerTurn.id,
+              sentAt: storedMessage.createdAt,
               ...(input.modelSelection === undefined
                 ? {}
                 : { modelSelection: input.modelSelection }),
