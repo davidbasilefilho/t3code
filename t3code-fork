@@ -671,7 +671,8 @@ idle() {
     # The same nightly with newer patches of mine: downloaded after this app was installed, and not what is installed.
     version=$installed
     file=$home/builds/$version-$(g rev-parse --short=12 refs/heads/patched/nightly)/T3-Code.AppImage
-    [[ ! $file -nt $app ]] || cmp -s "$file" "$app" || next=$file
+    # The touch keeps the next minutes from reading both files whole again.
+    [[ ! $file -nt $app ]] || { cmp -s "$file" "$app" && touch "$app"; } || next=$file
   fi
   [[ -n $next && $version != "$(cat "$home/failed-install" 2>/dev/null)" ]] || return 0
   app_pid >/dev/null || return 0
