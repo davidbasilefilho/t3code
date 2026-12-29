@@ -3,6 +3,7 @@ import { textDirection } from "~/textDirection";
 import { runStopReasonLabel } from "@t3tools/client-runtime/contract-labels";
 import { ThreadHoverCardPopup } from "../ThreadHoverCard";
 import { AgentElapsed } from "./AgentElapsed";
+import { SubagentProjectLabel } from "./SubagentProjectLabel";
 import { projectedSubagentsToRuntime } from "@t3tools/client-runtime/state/subagentRuntime";
 import { use, type ReactNode } from "react";
 import { useThreadShell, useProject } from "../../state/entities";
@@ -679,6 +680,11 @@ function SubagentTimelineLink(props: {
           <span className="max-w-1/3 truncate text-muted-foreground">
             {gt`on ${{ environment: remote.label }}`}
           </span>
+        ) : threadId !== null ? (
+          <SubagentProjectLabel
+            parentRef={props.parentRef}
+            childRef={scopeThreadRef(props.parentRef.environmentId, threadId)}
+          />
         ) : null}
         {attention ? (
           <span className="shrink-0 text-xs text-warning-foreground">{attention}</span>
