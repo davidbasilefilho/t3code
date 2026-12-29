@@ -322,7 +322,40 @@ withdraw() {
   newer "$offered" "$(version_of "$app")" || rm -f "$home/feed/nightly-linux.yml" "$home"/feed/*.AppImage
 }
 
-# publish <built app> <release notes>: puts it where the app looks for updates, which it does every hour. The app then shows
+# titles_in <commit>: the titles of my patches in a composed version.
+titles_in() {
+  local up
+  up=$(g show -s --format=%B "$1" | sed -n 's/^Upstream: //p')
+  g log --first-parent --reverse --format=%s "$up..$1" | grep -v "^chore: \(apply the fork's\|leave out the original's\) " || :
+}
+
+# notes <commit> <version>: what is new since the installed app, in the form the app reads: my patches and the original's
+# notes for this version, then the original's notes for each version skipped on the way.
+notes() {
+  local installed build from= mine= tag body top
+  installed=$(version_of "$app")
+  for build in "$home/builds/$installed"-*; do
+    ! cmp -s "$build/T3-Code.AppImage" "$app" || from=${build##*-}
+  done
+  from=${from:-$(g log -n 1 --format=%H --fixed-strings --grep="Version: $installed" "$1")}
+  [[ -z $from ]] || mine=$(titles_in "$1" | grep -vxFf <(titles_in "$from") | sed -E 's/^[a-z]+(\([^)]*\))?!?: //; s/^./\U&/; s/^/- **Fork:** /') || :
+  gh release list -R pingdotgg/t3code --limit 100 --json tagName,isDraft \
+    -q '.[] | select((.isDraft | not) and (.tagName | contains("-nightly."))) | .tagName | ltrimstr("v")' | sort -rV |
+    while read -r tag; do
+      newer "$tag" "$installed" && ! newer "$tag" "$2" || continue
+      body=$(gh release view "v$tag" -R pingdotgg/t3code --json body -q .body | tr -d '\r') || body=
+      if [[ $tag == "$2" ]]; then
+        # The app shows every point above this fold, and links the line with the number of changes to the release.
+        top=${body%%<details>*}
+        body=$(grep -E '^\*\*v\S+\*\* · ' <<<"$top" || :)$'\n'$mine$'\n'
+        body+=$(sed -nE 's/^[-*] +/- **Original:** /p' <<<"$top" | sed -E 's/(Original:\*\*) \*\*([^*]+)\*\*/\1 \2/' | head -n 12)
+        body+=$'\n'$(grep '^### Plus ' <<<"$top" || :)$'\n<details>\n<summary>Full changelog</summary>\n</details>'
+      fi
+      jq -n --arg version "$tag" --arg note "$body" '{$version, $note}'
+    done | jq -sc .
+}
+
+# publish <built app> <release notes, in JSON>: puts it where the app looks for updates, every hour. The app then shows
 # it, downloads it and restarts into it once the threads finished.
 publish() {
   local feed=$home/feed manifest name old
@@ -336,7 +369,7 @@ publish() {
   save_data
   mkdir -p "$feed"
   ln -f "$1" "$feed/$name"
-  { cat "$manifest" && printf 'releaseNotes: %s\n' "$(jq -n --arg notes "$2" '$notes')"; } >"$feed/manifest.new"
+  { cat "$manifest" && printf 'releaseNotes: %s\n' "$2"; } >"$feed/manifest.new"
   mv "$feed/manifest.new" "$feed/nightly-linux.yml"
   for old in "$feed"/*.AppImage; do [[ $old == "$feed/$name" ]] || rm -f "$old"; done
 }
@@ -421,7 +454,7 @@ news() {
     tell 'Saiu uma nightly nova, mas não consegui baixar a minha versão dela.'
     return 1
   }
-  publish "$file" "A nightly $version do original, com as minhas mudanças."
+  publish "$file" "$(notes "$(g rev-parse refs/heads/patched/nightly)" "$version")"
   keep_newest "$home/builds" '*' 3
 }
 
