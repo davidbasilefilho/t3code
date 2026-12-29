@@ -7,6 +7,7 @@ import { Rolldown } from "vite-plus/pack";
 
 import { isDesktopRuntimeExternalDependency } from "../../scripts/lib/desktop-external-packages.ts";
 import { loadRepoEnv } from "../../scripts/lib/public-config.ts";
+import { asciiTaggedTemplatesPlugin } from "../web/vite/asciiTaggedTemplates.ts";
 import { testWorkerLimit } from "../../packages/shared/src/testing/workerLimit.ts";
 
 const repoEnv = loadRepoEnv();
@@ -130,9 +131,16 @@ export default defineConfig({
           ],
         },
       },
-      outputOptions: { codeSplitting: false },
+      // V8 keeps every loaded module's source resident.
+      minify: true,
+      outputOptions: {
+        // One non-ASCII character makes V8 store a chunk's whole source as UTF-16.
+        charset: "ascii",
+        keepNames: true,
+        codeSplitting: false,
+      },
       entry: ["src/main.ts"],
-      plugins: [rawAssets],
+      plugins: [rawAssets, asciiTaggedTemplatesPlugin()],
       clean: true,
       deps: {
         alwaysBundle: (id) => !id.startsWith("node:") && !isMainProcessExternal(id),
