@@ -91,6 +91,8 @@ export interface AntigravityAcpRuntimeInput extends Omit<
   readonly authMethod?: AntigravityAuthMethod;
   /** Servers the profile's own config already loads; agy keeps a session copy as `<name>_<hash>`. */
   readonly profileMcpNames?: ReadonlyArray<string>;
+  /** Connect T3 Code's own MCP server only. */
+  readonly cleanStart?: boolean;
   /** Named to the session's stdio MCP servers, which cannot inherit it from a shared agy. */
   readonly threadId?: string | undefined;
 }
@@ -155,6 +157,8 @@ export const makeAntigravityAcpRuntime = Effect.fn("makeAntigravityAcpRuntime")(
   Scope.Scope
 > {
   const profileMcpNames = new Set(input.profileMcpNames);
+  const drops = (name: string) =>
+    profileMcpNames.has(name) || (input.cleanStart === true && name !== "t3-code");
   const threadEnvironment =
     input.threadId === undefined ? [] : [{ name: "T3CODE_THREAD_ID", value: input.threadId }];
   const withSessionMcp = <Options extends AcpSessionRuntime.AcpSessionActivationOptions>(
@@ -162,7 +166,7 @@ export const makeAntigravityAcpRuntime = Effect.fn("makeAntigravityAcpRuntime")(
   ): Options => {
     const filter = (servers: ReadonlyArray<EffectAcpSchema.McpServer> | undefined) =>
       servers
-        ?.filter((server) => !("name" in server && profileMcpNames.has(String(server.name))))
+        ?.filter((server) => !("name" in server && drops(String(server.name))))
         .map((server) =>
           "command" in server && Array.isArray(server.env)
             ? { ...server, env: [...threadEnvironment, ...server.env] }
@@ -221,7 +225,8 @@ export const makeAntigravityAcpRuntime = Effect.fn("makeAntigravityAcpRuntime")(
   const runtime = yield* Effect.service(AcpSessionRuntime.AcpSessionRuntime).pipe(
     Effect.provide(context),
   );
-  if (profileMcpNames.size === 0 && threadEnvironment.length === 0) return runtime;
+  if (profileMcpNames.size === 0 && threadEnvironment.length === 0 && input.cleanStart !== true)
+    return runtime;
   return {
     ...runtime,
     newSession: (options) => runtime.newSession(options && withSessionMcp(options)),

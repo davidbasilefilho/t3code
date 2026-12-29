@@ -130,8 +130,10 @@ export interface IdAllocatorV2Allocate {
 }
 
 export interface IdAllocatorV2Derive {
+  /** The process every thread of an instance shares; those with a clean start share their own. */
   readonly providerSession: (input: {
     readonly providerInstanceId: ProviderInstanceId;
+    readonly cleanStart?: boolean;
   }) => ProviderSessionId;
   readonly delegatedTaskNode: (input: { readonly commandId: CommandId }) => NodeId;
   readonly delegatedTaskThread: (input: { readonly commandId: CommandId }) => ThreadId;
@@ -293,7 +295,12 @@ const compactDigest = (key: string) =>
 export const derive: IdAllocatorV2Derive = {
   providerSession: (input) =>
     ProviderSessionId.make(
-      joinId("provider-session", "provider-instance", input.providerInstanceId, "shared"),
+      joinId(
+        "provider-session",
+        "provider-instance",
+        input.providerInstanceId,
+        input.cleanStart === true ? "shared-clean" : "shared",
+      ),
     ),
   delegatedTaskNode: (input) => NodeId.make(joinId("node", "delegated-task", input.commandId)),
   delegatedTaskThread: (input) =>

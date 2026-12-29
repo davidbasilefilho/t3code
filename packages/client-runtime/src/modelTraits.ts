@@ -1,5 +1,6 @@
 import type { ProviderOptionDescriptor } from "@t3tools/contracts/model";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
+import { CLEAN_START_OPTION_ID } from "@t3tools/shared/cleanStart";
 import {
   buildProviderOptionSelectionsFromDescriptors,
   getProviderOptionCurrentLabel,
@@ -127,6 +128,10 @@ export function buildTraitsTriggerDisplay(
         ultracodeLabelIndex = labels.length;
         labels.push(descriptor.label);
       }
+      continue;
+    }
+    if (descriptor.id === CLEAN_START_OPTION_ID) {
+      if (descriptor.currentValue === true) labels.push(descriptor.label);
       continue;
     }
     if (descriptor.id === "serviceTier" && descriptor.type === "select") {
