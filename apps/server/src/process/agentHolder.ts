@@ -30,6 +30,8 @@ const AGENT_HOLDER_ENV = "T3CODE_KEEP_AGENTS";
 const GRACE_SECONDS = 120;
 /** The journal is in memory. An agent whose turn prints more ends with the server. */
 const MAX_JOURNAL_BYTES = 64 * 1024 * 1024;
+/** Settled output is dropped from the journal each time it has grown by this much. */
+const COMPACT_JOURNAL_BYTES = 8 * 1024 * 1024;
 /** After the agent, for what it wrote last. A job that left its group can keep a pipe open. */
 const DRAIN_MS = 1_000;
 const EXIT_MARK = "!exit ";
@@ -71,7 +73,7 @@ const Identity = Schema.Struct({ pid: Schema.Int, startTime: Schema.String });
 const HeldAgent = Schema.Struct({
   ...Identity.fields,
   threadId: Schema.String,
-  /** Holds the agent's pipes, this record, and what it printed since its turn began. */
+  /** Holds the agent's pipes, this record, and what the next server needs of its output. */
   directory: Schema.String,
   unit: Schema.optionalKey(Schema.String),
   /** The server that reads the agent's output. */
@@ -85,6 +87,96 @@ const decodeType = Schema.decodeUnknownOption(
 const decodeRoster = Schema.decodeUnknownOption(
   Schema.fromJsonString(Schema.Struct({ tasks: Schema.Array(Schema.Unknown) })),
 );
+
+const JournalBlock = Schema.Struct({
+  type: Schema.String,
+  id: Schema.optionalKey(Schema.String),
+  tool_use_id: Schema.optionalKey(Schema.String),
+});
+const JournalLine = Schema.Struct({
+  type: Schema.String,
+  subtype: Schema.optionalKey(Schema.String),
+  event: Schema.optionalKey(Schema.Struct({ type: Schema.String })),
+  parent_tool_use_id: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  task_id: Schema.optionalKey(Schema.String),
+  tool_use_id: Schema.optionalKey(Schema.String),
+  tasks: Schema.optionalKey(Schema.Array(Schema.Struct({ task_id: Schema.String }))),
+  message: Schema.optionalKey(
+    Schema.Struct({
+      content: Schema.optionalKey(Schema.Union([Schema.String, Schema.Array(JournalBlock)])),
+    }),
+  ),
+});
+const decodeJournalLine = Schema.decodeUnknownOption(Schema.fromJsonString(JournalLine));
+
+/**
+ * What the next server still needs of a journal. The model's latest message starts only once every
+ * tool call before it has its result, so of what came earlier only background work is unsettled.
+ * Reading the rest again would move finished work to the end of the thread.
+ */
+export const unsettledOutput = (journal: Buffer): Buffer => {
+  const lines: Array<{ readonly start: number; readonly end: number }> = [];
+  for (let start = 0, end; (end = journal.indexOf(10, start) + 1) > 0; start = end)
+    lines.push({ start, end });
+  const text = ({ start, end }: (typeof lines)[number]) => journal.toString("utf8", start, end);
+  const head = ({ start, end }: (typeof lines)[number]) =>
+    journal.toString("latin1", start, Math.min(end, start + 200));
+  const latest = lines.findLastIndex(
+    (line) =>
+      head(line).includes('"message_start"') &&
+      Option.exists(
+        decodeJournalLine(text(line)),
+        ({ event, parent_tool_use_id: parent }) => event?.type === "message_start" && !parent,
+      ),
+  );
+  if (latest <= 0) return journal;
+
+  const running = new Set<string>();
+  const taskCalls = new Map<string, string>();
+  let init: number | undefined;
+  let roster: number | undefined;
+  const earlier = lines.slice(0, latest).map((line, index) => {
+    const start = head(line);
+    // The agent's own text deltas are most of the journal.
+    if (start.startsWith('{"type":"stream_event"') && text(line).includes('_tool_use_id":null'))
+      return undefined;
+    const frame = Option.getOrUndefined(decodeJournalLine(text(line)));
+    if (frame?.subtype === "init") init = index;
+    if (frame?.subtype === "background_tasks_changed") {
+      roster = index;
+      running.clear();
+      for (const task of frame.tasks ?? []) running.add(task.task_id);
+    }
+    if (frame?.subtype === "task_started" && frame.task_id !== undefined)
+      taskCalls.set(frame.task_id, frame.tool_use_id ?? "");
+    return frame;
+  });
+  const calls = new Set([...running].flatMap((task) => taskCalls.get(task) || []));
+  const kept = earlier.map((frame, index) => {
+    if (frame === undefined) return false;
+    const { task_id: task, parent_tool_use_id: parent, message, type } = frame;
+    const content = Array.isArray(message?.content) ? message.content : [];
+    const own =
+      (parent != null && calls.has(parent)) ||
+      content.some(({ id, tool_use_id: call }) => calls.has(id ?? call ?? ""));
+    // A nested agent's frames name the call its parent made.
+    if (own) for (const { id } of content) if (id !== undefined) calls.add(id);
+    return (
+      own ||
+      index === init ||
+      index === roster ||
+      type === "control_request" ||
+      (task !== undefined && running.has(task))
+    );
+  });
+  const from = lines[latest]?.start ?? 0;
+  return Buffer.concat([
+    ...lines
+      .slice(0, latest)
+      .flatMap(({ start, end }, index) => (kept[index] ? [journal.subarray(start, end)] : [])),
+    journal.subarray(from),
+  ]);
+};
 
 const RECORD = "agent.json";
 const JOURNAL = "journal";
@@ -134,6 +226,7 @@ export class HeldProcess extends NodeEvents.EventEmitter {
   private presence: number | undefined;
   private journal: number | undefined;
   private journalBytes = 0;
+  private compactAt = COMPACT_JOURNAL_BYTES;
   /** What the SDK wrote before the pipes existed. */
   private waiting: Array<Uint8Array> = [];
   private stdinEnded = false;
@@ -224,7 +317,7 @@ export class HeldProcess extends NodeEvents.EventEmitter {
     this.journal = NodeFS.openSync(journalPath, "a", 0o600);
     if (earlier !== undefined) {
       this.journalBytes = earlier.length;
-      this.readLines(earlier, true);
+      this.readLines(unsettledOutput(earlier), true);
     }
     this.output = new NodeNet.Socket({ fd: pipe("out", O_RDONLY), writable: false });
     this.output.on("error", () => {});
@@ -264,10 +357,30 @@ export class HeldProcess extends NodeEvents.EventEmitter {
     process.nextTick(() => this.report([0, null]));
   }
 
+  private compact(directory: string) {
+    const path = NodePath.join(directory, JOURNAL);
+    const unsettled = unsettledOutput(NodeFS.readFileSync(path));
+    // A new file, so a server that dies here leaves a whole journal.
+    const compacted = NodeFS.openSync(`${path}.new`, "w", 0o600);
+    try {
+      NodeFS.writeFileSync(compacted, unsettled);
+      NodeFS.renameSync(`${path}.new`, path);
+    } finally {
+      NodeFS.closeSync(compacted);
+    }
+    const previous = this.journal;
+    this.journal = NodeFS.openSync(path, "a", 0o600);
+    if (previous !== undefined) NodeFS.closeSync(previous);
+    this.journalBytes = unsettled.length;
+    this.compactAt = unsettled.length + COMPACT_JOURNAL_BYTES;
+  }
+
   private record(chunk: Uint8Array) {
     if (this.journal === undefined) return;
-    this.journalBytes += chunk.length;
     try {
+      if (this.journalBytes > this.compactAt && this.directory !== undefined)
+        this.compact(this.directory);
+      this.journalBytes += chunk.length;
       if (this.journalBytes > MAX_JOURNAL_BYTES) throw new Error("The journal is full");
       NodeFS.writeSync(this.journal, chunk);
     } catch {
@@ -283,6 +396,7 @@ export class HeldProcess extends NodeEvents.EventEmitter {
     if (!this.busy && this.journal !== undefined) {
       NodeFS.ftruncateSync(this.journal);
       this.journalBytes = 0;
+      this.compactAt = COMPACT_JOURNAL_BYTES;
       for (const part of this.partialLine) this.record(part);
     }
     this.turnOpen = true;
