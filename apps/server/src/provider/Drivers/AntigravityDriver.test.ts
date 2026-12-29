@@ -1333,7 +1333,7 @@ it.layer(layerTest)("AntigravityDriver", (it) => {
         expect(models.find((model) => model.slug === "gemini-test-low")).toMatchObject({
           isDefault: true,
           aliases: [ANTIGRAVITY_DEFAULT_MODEL],
-          capabilities: { optionDescriptors: [] },
+          capabilities: { optionDescriptors: [{ id: "cleanStart" }] },
         });
         expect(models.find((model) => model.slug === "gemini-test-high")).toMatchObject({
           capabilities: {
@@ -1343,6 +1343,7 @@ it.layer(layerTest)("AntigravityDriver", (it) => {
                 currentValue: "medium",
                 options: [{ id: "low" }, { id: "medium" }, { id: "high" }],
               },
+              { id: "cleanStart" },
             ],
           },
         });

@@ -5,6 +5,7 @@ import type {
 } from "@cursor/sdk";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import type { ServerProviderModel } from "@t3tools/contracts/server";
+import { CLEAN_START_OPTION_ID } from "@t3tools/shared/cleanStart";
 import {
   compatibleProviderOptionSelections,
   getProviderOptionCurrentValue,
@@ -101,7 +102,10 @@ export function cursorSdkModelSelection(
   const descriptors =
     findCursorModel(models, modelSelection.model)?.capabilities?.optionDescriptors ?? [];
   // Cursor rejects a combination it does not offer, or runs its default and drops every option.
-  const explicit = compatibleProviderOptionSelections(descriptors, modelSelection.options ?? []);
+  const explicit = compatibleProviderOptionSelections(
+    descriptors,
+    (modelSelection.options ?? []).filter(({ id }) => id !== CLEAN_START_OPTION_ID),
+  );
   // Some Cursor plans reject runs that leave a catalog parameter unset; T3 keeps Fast off until picked.
   const defaults = descriptors.flatMap((descriptor) => {
     if (explicit.some((option) => option.id === descriptor.id)) return [];

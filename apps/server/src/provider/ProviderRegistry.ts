@@ -33,6 +33,7 @@ import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import * as Semaphore from "effect/Semaphore";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
+import { CLEAN_START_OPTION_ID } from "@t3tools/shared/cleanStart";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 
 import * as ProviderLatestVersions from "@t3tools/provider-core/server/ProviderLatestVersions";
@@ -197,7 +198,7 @@ const makeManualProviderMaintenanceCapabilities = (provider: ProviderDriverKind)
   });
 
 const hasModelCapabilities = (model: ServerProvider["models"][number]): boolean =>
-  (model.capabilities?.optionDescriptors?.length ?? 0) > 0;
+  model.capabilities?.optionDescriptors?.some(({ id }) => id !== CLEAN_START_OPTION_ID) === true;
 
 /** A select that arrives without a default keeps the cached one while it is still offered. */
 const retainSelectDefaults = (

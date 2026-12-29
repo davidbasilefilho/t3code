@@ -1,4 +1,5 @@
 // User-wide ~/.pi/agent state makes continuation identity use default instance grouping.
+import { withCleanStartOption } from "@t3tools/shared/cleanStart";
 import { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
 import type { ServerProvider } from "@t3tools/contracts/server";
 import { PiSettings } from "../settings.ts";
@@ -16,7 +17,7 @@ import {
   makeLazyProviderAdapter,
   makeLazyProviderTextGeneration,
 } from "@t3tools/provider-core/server/lazyAdapter";
-import { turnScopedSelectionTransition } from "@t3tools/provider-core/server/selectionTransition";
+import { cleanStartSelectionTransition } from "@t3tools/provider-core/server/selectionTransition";
 import { piUsageReader, type PiUsageReaderEnv } from "./usage.ts";
 import { PiMaintenanceResolver } from "./maintenance.ts";
 import type { PiAdapterDriverEnv, PiExtensionFreeModels } from "./adapter.ts";
@@ -107,12 +108,20 @@ export const PiDriver: ProviderDriver<PiSettings, PiDriverEnv, PiUsageReaderEnv>
       driverKind: DRIVER_KIND,
       instanceId,
     });
-    const stampIdentity = withInstanceIdentity({
+    const stampInstance = withInstanceIdentity({
       instanceId,
       displayName,
       accentColor,
       continuationGroupKey: continuationIdentity.continuationKey,
     });
+    const stampIdentity: typeof stampInstance = (draft) =>
+      stampInstance({
+        ...draft,
+        // A model that text generation cannot load comes from one of the user's extensions.
+        models: draft.models.map((model) =>
+          model.supportsTextGeneration === false ? model : withCleanStartOption(model),
+        ),
+      });
     const effectiveConfig = {
       ...config,
       enabled,
@@ -138,7 +147,8 @@ export const PiDriver: ProviderDriver<PiSettings, PiDriverEnv, PiUsageReaderEnv>
       instanceId,
       driver: DRIVER_KIND,
       getCapabilities: () => Effect.succeed(PiProviderCapabilities),
-      planSelectionTransition: () => Effect.succeed(turnScopedSelectionTransition()),
+      planSelectionTransition: (transition) =>
+        Effect.succeed(cleanStartSelectionTransition(transition)),
       loadModule: () => import("./adapter.ts"),
       create: ({ createPiAdapter }) =>
         createPiAdapter({
