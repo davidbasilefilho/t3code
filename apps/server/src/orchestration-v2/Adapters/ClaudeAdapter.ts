@@ -3162,6 +3162,7 @@ export function makeClaudeQueryOptions(input: {
   readonly claudeInChrome?: boolean;
 }): ClaudeAgentSdkQueryOptions {
   const compiledSelection = compileClaudeModelSelection(input.modelSelection, input.modelCatalog);
+  const { cleanStart } = compiledSelection;
   const {
     // claudeLaunchArgDirectories reads every --add-dir into additionalDirectories.
     "add-dir": _launchArgAddDir,
@@ -3183,11 +3184,10 @@ export function makeClaudeQueryOptions(input: {
   const launchAppendSystemPrompt = [
     input.appendSystemPromptFileText?.replace(/\r?\n$/, ""),
     launchArgAppendSystemPrompt,
-  ].filter((text): text is string => typeof text === "string" && text.length > 0);
+  ].filter((text): text is string => !cleanStart && typeof text === "string" && text.length > 0);
   const requestThinkingSummaries =
     compiledSelection.settings.alwaysThinkingEnabled !== false &&
     extraArgs["thinking-display"] !== "omitted";
-  const { cleanStart } = compiledSelection;
   if (cleanStart) {
     // Keeps sign-in, permissions and administrator policy, and the SDK's own hooks and servers.
     extraArgs["safe-mode"] = null;
@@ -3337,7 +3337,7 @@ export function makeClaudeQueryOptions(input: {
               (deviceInstructions
                 ? `\n${T3_CODE_DEVICE_TOOL_INSTRUCTIONS_WITH_TOOL_SEARCH}\n`
                 : "")),
-        ...(cleanStart ? [] : launchAppendSystemPrompt),
+        ...launchAppendSystemPrompt,
       ].join("\n\n"),
     },
     ...(deviceInstructions || browserInstructions || input.onStop !== undefined
