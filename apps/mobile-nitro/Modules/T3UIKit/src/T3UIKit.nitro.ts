@@ -112,11 +112,13 @@ export declare class T3UIKit extends HybridObject {
    * close button. iOS can still use the bar for search. An empty placeholder hides search.
    * With a title, `onConfirm` adds a checkmark that calls it and closes the sheet. Close
    * then cancels. A sheet over another stacks on iOS and replaces it on Android.
+   * `fitsContent` makes it as tall as the page it scrolls on Android; iOS keeps its page sheet.
    */
   presentSheet(
     content: ViewController,
     title: string,
     searchPlaceholder: string,
+    fitsContent: boolean,
     onSearchTextChanged: (text: string) => void,
     onDismiss: () => void,
     onConfirm?: () => void,
@@ -226,6 +228,17 @@ export declare class T3UIKit extends HybridObject {
     initialIso: string,
     minimumIso: string,
   ): Promise<string | undefined>;
+
+  /**
+   * The system color picker (iOS only), without opacity, starting at `color` or at none when that is
+   * empty. Reports each color as `#rrggbb` while the user tries them, then once that it closed.
+   */
+  pickColor(
+    title: string,
+    color: string,
+    onChange: (color: string) => void,
+    onClose: () => void,
+  ): void;
 
   /**
    * apps/mobile's toast: `message`, an optional `actionTitle` button, swipe to dismiss. Showing
