@@ -15,6 +15,8 @@ import {
   resolveCodexHomeLayout,
   withCodexSqliteHome,
 } from "./CodexHomeLayout.ts";
+import { parse as parseToml } from "smol-toml";
+import { materializeCodexCleanHome } from "./CodexCleanHome.ts";
 import { symlinksSupported } from "@t3tools/shared/testing/symlinks";
 
 const decodeCodexSettings = Schema.decodeSync(CodexSettings);
@@ -414,6 +416,60 @@ it.layer(NodeServices.layer)("CodexHomeLayout", (it) => {
           "shadow\n",
         );
       }),
+    );
+  });
+
+  describe("materializeCodexCleanHome", () => {
+    it.effect.skipIf(!symlinksSupported)(
+      "keeps the sign-in, model provider and sessions and leaves out personal configuration",
+      () =>
+        Effect.gen(function* () {
+          const fileSystem = yield* FileSystem.FileSystem;
+          const path = yield* Path.Path;
+          const root = yield* makeTempDir("t3code-codex-clean-");
+          const homePath = path.join(root, ".codex");
+          const cleanHomePath = path.join(root, "clean");
+          yield* writeTextFile(path.join(homePath, "auth.json"), "{}");
+          yield* writeTextFile(path.join(homePath, "AGENTS.md"), "personal rule");
+          yield* writeTextFile(path.join(homePath, "skills", "mine", "SKILL.md"), "mine");
+          yield* writeTextFile(
+            path.join(homePath, "config.toml"),
+            'model_provider = "work"\ndeveloper_instructions = "personal"\n[mcp_servers.mine]\ncommand = "x"\n[plugins.mine]\nenabled = true\n[projects."/repo"]\ntrust_level = "trusted"\n',
+          );
+          yield* writeTextFile(path.join(root, "skill-source", "SKILL.md"), "linked");
+          yield* fileSystem.makeDirectory(path.join(root, ".agents", "skills"), {
+            recursive: true,
+          });
+          yield* fileSystem.symlink(
+            path.join(root, "skill-source"),
+            path.join(root, ".agents", "skills", "linked"),
+          );
+          yield* materializeCodexCleanHome({ homePath, cleanHomePath }).pipe(
+            Effect.provideService(HostProcess.HomeDirectory, root),
+          );
+          expect((yield* fileSystem.readDirectory(cleanHomePath)).toSorted()).toEqual([
+            "archived_sessions",
+            "auth.json",
+            "config.toml",
+            "sessions",
+            "thread-writer-locks",
+          ]);
+          expect(
+            parseToml(yield* fileSystem.readFileString(path.join(cleanHomePath, "config.toml"))),
+          ).toEqual({
+            model_provider: "work",
+            projects: { "/repo": { trust_level: "trusted" } },
+            features: { apps: false },
+            skills: {
+              config: [
+                {
+                  path: path.join(root, ".agents", "skills", "linked", "SKILL.md"),
+                  enabled: false,
+                },
+              ],
+            },
+          });
+        }),
     );
   });
 });

@@ -5,6 +5,7 @@ import {
   getProviderOptionDescriptors,
   resolvePromptInjectedEffort,
 } from "@t3tools/shared/model";
+import { isCleanStart } from "@t3tools/shared/cleanStart";
 
 import {
   BUNDLED_CLAUDE_MODEL_CATALOG,
@@ -26,6 +27,7 @@ export interface CompiledClaudeModelSelection {
   readonly settings: Readonly<Record<string, boolean>>;
   /** The alias of a custom model named like one, which Claude Code would otherwise expand. */
   readonly pinnedAlias: string | undefined;
+  readonly cleanStart: boolean;
   readonly queryIdentity: string;
 }
 
@@ -65,17 +67,20 @@ export function compileClaudeModelSelection(
     resolveClaudeModelSlug(catalog, selection.model) === apiModelId
       ? apiModelId
       : undefined;
+  const cleanStart = isCleanStart(selection);
   return {
     apiModelId,
     effort,
     promptEffort,
     settings,
     pinnedAlias,
+    cleanStart,
     queryIdentity: JSON.stringify({
       apiModelId,
       effort: effort ?? null,
       settings,
       pinnedAlias: pinnedAlias ?? null,
+      ...(cleanStart ? { cleanStart } : {}),
     }),
   };
 }
