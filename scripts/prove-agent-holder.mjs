@@ -1,5 +1,5 @@
 // Replaces the server while a Claude turn runs (real CLI, fake API, own data) and shows what survives.
-//   node scripts/prove-agent-holder.mjs [command|stream|approval|background|subagent|mcp|call] [flags]
+//   node scripts/prove-agent-holder.mjs [command|stream|approval|background|turns|subagent|mcp|call] [flags]
 // `--off`: no holder (today's behavior). `--crash`: SIGKILL the server. `--no-continue`: that setting off.
 // `--then-off`: second server without the holder. `--alone`: no second server. The CLI must end in both.
 import * as NodeAssert from "node:assert/strict";
@@ -79,6 +79,14 @@ const plans = {
   background: [
     bash({ command: ticks(50), run_in_background: true }),
     { text: "Started." },
+    { text: answer },
+  ],
+  // The first turn's command still runs when the server stops in the middle of the second turn.
+  turns: [
+    bash({ command: ticks(44), run_in_background: true }),
+    { text: "First turn." },
+    bash({ command: "echo settled" }),
+    bash({ command: "touch second; sleep 12" }),
     { text: answer },
   ],
   subagent: [
@@ -377,7 +385,17 @@ try {
       60_000,
       "the first turn's end",
     );
+  if (scenario === "turns") {
+    await until(() => rows("runs")[0]?.status === "completed", 60_000, "the first turn's end");
+    await cli("thread", "send", rows("runs")[0].threadId, "Again");
+    await until(() => NodeFS.existsSync(NodePath.join(project, "second")), 60_000, "turn two");
+  }
   await NodeTimersPromises.setTimeout(1_000);
+  const settled = rows("turn_items").filter(
+    ({ type, status, input }) =>
+      status === "completed" &&
+      (type === "assistant_message" || (type === "command_execution" && /settled/.test(input))),
+  );
   const before = { cli: identity(file("cli.pid")), shell: identity(file("shell.pid")) };
   const ticksBefore = file("ticks.log").split("\n").length;
   const partial = rows("messages").findLast(({ role }) => role === "assistant")?.text ?? "";
@@ -470,11 +488,11 @@ try {
       const reply = await cli("thread", "send", "--wait", rows("runs")[0].threadId, "Again");
       followUp = reply.stdout.includes("ok") && identity(file("cli.pid")) === before.cli;
     }
-    if (scenario === "subagent") {
+    if (["subagent", "turns"].includes(scenario)) {
       const { ordinal } = last();
       const isDone = () => rows("subagents").every(({ status }) => status === "completed");
       await until(isDone, 60_000, "the subagent's end").catch((error) => log(error.message));
-      // The end of the subagent wakes the thread, and that turn starts a moment later.
+      // The end of background work wakes the thread, and that turn starts a moment later.
       const isWoken = () => last().ordinal > ordinal && last().status === "completed";
       await until(isWoken, 20_000, "the last turn").catch(() => {});
     }
@@ -499,9 +517,20 @@ try {
           { length: file("ticks.log").split("\n").length },
           (_, index) => `${index + 1}`,
         ).join("\n"),
-      "one start of the command": requests.filter(({ step }) => step.tool === "Bash").length === 1,
+      "one start of the command":
+        requests.filter(({ step }) => step.input?.command?.includes("ticks.log")).length === 1,
       "answer whole and in order on the new server":
         rows("messages").filter(({ text }) => text.trim() === answer).length === 1,
+      "what was settled stays where it was, once":
+        scenario === "turns"
+          ? settled.length === 2 &&
+            settled.every(({ id, runId, text }) => {
+              const same = rows("turn_items").filter(
+                (item) => item.id === id || (text !== undefined && item.text === text),
+              );
+              return same.length === 1 && same[0].runId === runId;
+            })
+          : undefined,
       "last run completed": last()?.status === "completed",
       "the next message reaches the same CLI": followUp,
       "nothing left running": rows("turn_items").every(
