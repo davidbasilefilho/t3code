@@ -795,6 +795,7 @@ function makeReplayQueryRunner(
           }),
         // Recorded sessions already hold their title, and no replay asserts rename frames.
         renameSession: () => Effect.void,
+        cancelAsyncMessage: () => Effect.die("unexpected steer withdrawal in replay"),
         stopTask: (taskId) =>
           replayEffect(() => {
             assertNextOutboundFrame({ type: "query.stop_task", taskId });
