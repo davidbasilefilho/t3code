@@ -61,3 +61,7 @@ Only one of the four runs is of the exact final code (7.7 %, 106 MB); the other 
 - `DB` can hold threads that were at work when it was copied, and the app goes on with them. End them in the copy first. The real folders are read-only for the run, which needs `bwrap`.
 - Do not measure while a game or another heavy job runs: `lease run` keeps the turns.
 - The speed of the game itself is measured by its own telemetry, not here.
+
+## Frames with the card full
+
+`STEPS=frames.mjs CARD=1` scrolls and types in the window with the graphics card free and then kept at 100 percent by `card-load.sh`. On 28 Dec 2026 the card made no difference: the median frame took 16.7 ms in every case, the 95th percentile 21 to 24 ms with it free and 22 ms with it full, and an answer to a key 16 ms, 24 ms at the 95th percentile. Drawing with the processor changed nothing either. The window was on a screen without a monitor, so what the desktop itself adds is not in these figures. The window that stuttered that evening was short of memory: 3,082 page faults a second while another program held 5.3 GB.

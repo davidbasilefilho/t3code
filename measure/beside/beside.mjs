@@ -46,10 +46,19 @@ fs.mkdirSync(env.XDG_RUNTIME_DIR, { mode: 0o700 });
 for (const k of Object.keys(env)) if (/^(CLAUDE(CODE$|_(CODE_(?!DISABLE_NON)|CONFIG|SESSION|EFFORT|PID))|ANTHROPIC_AUTH|OMARCHY|WAYLAND|DISPLAY$|HYPR|DBUS|ELECTRON|T3CODE_(THREAD|AGENT|MCP|PORT)|NODE_OPTIONS|APPIMAGE|APPDIR)/.test(k)) delete env[k];
 if (process.env.BUS) env.DBUS_SESSION_BUS_ADDRESS = env.DBUS_SYSTEM_BUS_ADDRESS = process.env.BUS;
 // A virtual screen: the app crashes without one. XVFB names the program when it is not in the path.
-const screen = spawn(process.env.XVFB ?? "Xvfb", ["-displayfd", "3", "-screen", "0", "1600x1000x24", "-nolisten", "tcp"], { stdio: ["ignore", "ignore", "ignore", "pipe"] });
-env.DISPLAY = ":" + String(await new Promise((r) => screen.stdio[3].once("data", r))).trim(); env.XDG_SESSION_TYPE = "x11";
+// CARD=1 draws with the graphics card instead, on a Wayland screen without a monitor (needs sway).
+const card = Boolean(process.env.CARD); let screen;
+if (card) {
+  const conf = path.join(home, "sway.conf"); fs.writeFileSync(conf, "xwayland disable\noutput HEADLESS-1 mode --custom 1920x1080@180Hz\ndefault_border none\n");
+  screen = spawn("sway", ["-c", conf], { env: { ...env, WLR_BACKENDS: "headless", WLR_LIBINPUT_NO_DEVICES: "1", WLR_RENDER_DRM_DEVICE: process.env.CARD === "1" ? "/dev/dri/renderD128" : process.env.CARD }, stdio: ["ignore", "ignore", fs.openSync(path.join(home, "sway.log"), "w")] });
+  for (let i = 0; !env.WAYLAND_DISPLAY; i++) { if (i > 100) throw new Error("the screen did not start\n" + fs.readFileSync(path.join(home, "sway.log"), "utf8").slice(-800)); await sleep(100); env.WAYLAND_DISPLAY = fs.readdirSync(env.XDG_RUNTIME_DIR).find((f) => /^wayland-\d+$/.test(f)); }
+  env.XDG_SESSION_TYPE = "wayland";
+} else {
+  screen = spawn(process.env.XVFB ?? "Xvfb", ["-displayfd", "3", "-screen", "0", "1600x1000x24", "-nolisten", "tcp"], { stdio: ["ignore", "ignore", "ignore", "pipe"] });
+  env.DISPLAY = ":" + String(await new Promise((r) => screen.stdio[3].once("data", r))).trim(); env.XDG_SESSION_TYPE = "x11";
+}
 const exe = path.join(app, "t3code"), log = fs.openSync(path.join(home, "app.log"), "w");
-const child = spawn(exe, ["--ozone-platform=x11", "--no-sandbox", "--disable-gpu", "--remote-debugging-port=0", ...(process.env.FLAGS?.split(" ") ?? [])], { env, cwd: home, stdio: ["ignore", log, log] });
+const child = spawn(exe, [...(card ? ["--ozone-platform=wayland"] : ["--ozone-platform=x11", "--disable-gpu"]), "--no-sandbox", "--remote-debugging-port=0", ...(process.env.FLAGS?.split(" ") ?? [])], { env, cwd: home, stdio: ["ignore", log, log] });
 child.once("exit", (c, s) => { if (process.env.DEBUG) console.log("exit code", c, s, read(path.join(home, "app.log")).split("\n").filter((l) => !/dbus/.test(l)).slice(-25).join("\n")); });
 const cli = async (...a) => (await promisify(execFile)(exe, [path.join(app, "resources/app.asar/apps/server/dist/bin.mjs"), ...a, "--base-dir", t3], { env: { ...env, ELECTRON_RUN_AS_NODE: "1" }, maxBuffer: 1 << 26 })).stdout;
 const read = (p) => { try { return fs.readFileSync(p, "utf8"); } catch { return ""; } };
@@ -73,7 +82,7 @@ try {
   const page = async (method, params) => { const t = (await (await fetch(`http://${url}/json`)).json()).find((x) => x.type === "page"), ws = new WebSocket(t.webSocketDebuggerUrl); await new Promise((r) => (ws.onopen = r));
     const answer = new Promise((r) => (ws.onmessage = (e) => { const m = JSON.parse(e.data); if (m.id === 1) r(m.result); })); ws.send(JSON.stringify({ id: 1, method, params })); const a = await answer; ws.close(); return a; };
   if (process.env.VIEW) { const to = `/${read(path.join(data, "environment-id")).trim()}/${encodeURIComponent(process.env.VIEW)}`; await page("Runtime.evaluate", { expression: `location.hash.startsWith("#/") ? (location.hash = "#" + ${JSON.stringify(to)}) : (history.pushState({}, "", ${JSON.stringify(to)}), dispatchEvent(new PopStateEvent("popstate")))` }); await sleep(5000); }
-  if (steps?.default) await steps.default({ page, sleep, cli, data, project, child, screen: env.DISPLAY });
+  if (steps?.default) await steps.default({ page, sleep, cli, data, project, child, screen: env.DISPLAY, env, home });
   if (process.env.SHOT) fs.writeFileSync(process.env.SHOT, Buffer.from((await page("Page.captureScreenshot", { format: "png" })).data, "base64"));
   await sleep(WARM * 1000); const c0 = calls, first = snap(), t0 = Date.now(), mem = {}; let last = first;
   while (Date.now() - t0 < W * 1000) { await sleep(5000); last = snap(); for (const [k, o] of Object.entries(last)) (mem[k] ??= []).push([o.mb, o.n]); }
