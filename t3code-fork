@@ -331,16 +331,33 @@ titles_in() {
   g log --first-parent --reverse --format=%s "$up..$1" | grep -v "^chore: \(apply the fork's\|leave out the original's\) " || :
 }
 
+# changes_in <commit> <older commit>: what my patches changed between two composed versions, by the titles of their commits.
+changes_in() {
+  local after before branch
+  after=$(g show -s --format=%ct "$2") before=$(g show -s --format=%ct "$1")
+  { titles_in "$1" | grep -vxFf <(titles_in "$2") || :
+    g log --first-parent --format=%b "$2..$1" | sed -n 's/^From //p' | sort -u | while read -r branch; do
+      g rev-parse -q --verify "refs/remotes/origin/$branch" >/dev/null || continue
+      g log --no-merges --format='%ct %s' "refs/remotes/origin/$branch" --not refs/remotes/upstream/main |
+        awk -v a="$after" -v b="$before" '$1 > a && $1 <= b' | cut -d' ' -f2-
+    done; } | grep -E '^(feat|fix|perf)[(!:]' | awk '!seen[$0]++' || :
+}
+
+# points <name>: titles of commits as points of the release notes.
+points() {
+  sed -E "s/^[a-z]+(\([^)]*\))?!?: //; s/ by @\S+ in https:\S+$//; s/^./\U&/; s/^/- **$1:** /"
+}
+
 # notes <commit> <version>: what is new since the installed app, in the form the app reads: my patches and the original's
 # notes for this version, then the original's notes for each version skipped on the way.
 notes() {
-  local installed build from= mine= tag body top
+  local installed build from= mine= tag body top full kind
   installed=$(version_of "$app")
   for build in "$home/builds/$installed"-*; do
     ! cmp -s "$build/T3-Code.AppImage" "$app" || from=${build##*-}
   done
   from=${from:-$(g log -n 1 --format=%H --fixed-strings --grep="Version: $installed" "$1")}
-  [[ -z $from ]] || mine=$(titles_in "$1" | grep -vxFf <(titles_in "$from") | sed -E 's/^[a-z]+(\([^)]*\))?!?: //; s/^./\U&/; s/^/- **Fork:** /') || :
+  [[ -z $from ]] || mine=$(changes_in "$1" "$from" | head -n 12 | points Fork) || :
   gh release list -R pingdotgg/t3code --limit 100 --json tagName,isDraft \
     -q '.[] | select((.isDraft | not) and (.tagName | contains("-nightly."))) | .tagName | ltrimstr("v")' | sort -rV |
     while read -r tag; do
@@ -348,10 +365,15 @@ notes() {
       body=$(gh release view "v$tag" -R pingdotgg/t3code --json body -q .body | tr -d '\r') || body=
       if [[ $tag == "$2" ]]; then
         # The app shows every point above this fold, and links the line with the number of changes to the release.
-        top=${body%%<details>*}
+        top=${body%%<details>*} full=$body
         body=$(grep -E '^\*\*v\S+\*\* · ' <<<"$top" || :)$'\n'$mine$'\n'
         body+=$(sed -nE 's/^[-*] +/- **Original:** /p' <<<"$top" | sed -E 's/(Original:\*\*) \*\*([^*]+)\*\*/\1 \2/' | head -n 12)
-        body+=$'\n'$(grep '^### Plus ' <<<"$top" || :)$'\n<details>\n<summary>Full changelog</summary>\n</details>'
+        # The highlights are one or two; the rest that a computer shows comes from the full list, news and speed first.
+        for kind in feat perf fix; do
+          body+=$'\n'$(sed -nE "s/^\* ($kind\((web|server|desktop|clients|client-runtime|composer|claude|acp|mcp|provider-core|shared)\)!?: )/\1/p" \
+            <<<"$full" | grep -v '\[Bug Hunter\]' | head -n 6 | points Original || :)
+        done
+        body+=$'\n<details>\n<summary>Full changelog</summary>\n</details>'
       fi
       jq -n --arg version "$tag" --arg note "$body" '{$version, $note}'
     done | jq -sc .
