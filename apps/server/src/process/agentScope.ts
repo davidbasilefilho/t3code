@@ -21,7 +21,7 @@ import * as Path from "effect/Path";
 import * as Semaphore from "effect/Semaphore";
 
 import * as ServerConfig from "../config.ts";
-import { AGENT_THREAD_ENV } from "../preview/PortScanner.ts";
+import { parseEnvironThread } from "../preview/PortScanner.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import * as AgentHolder from "./agentHolder.ts";
 import * as MacProcessEnvironment from "./macProcessEnvironment.ts";
@@ -131,16 +131,6 @@ const AGENT_SCOPE_PATTERN = /^t3code-(.+)-[0-9a-f]{8}\.scope$/;
 
 const unitName = (name: string, suffix: string) =>
   `t3code-${name}-${NodeCrypto.randomUUID().slice(0, 8)}.${suffix}`;
-
-function parseEnvironThread(raw: string): string | undefined {
-  const prefix = `${AGENT_THREAD_ENV}=`;
-  const value = raw
-    .split("\0")
-    .find((entry) => entry.startsWith(prefix))
-    ?.slice(prefix.length)
-    .trim();
-  return value || undefined;
-}
 
 // A job is created only once the agent runs, so a unit that is never held costs nothing.
 function makeWindows(): AgentScopeShape {
@@ -454,7 +444,7 @@ export const make = Effect.gen(function* () {
             .readFileString(`/proc/${pid}/environ`)
             .pipe(Effect.orElseSucceed(() => ""));
           const threadId = parseEnvironThread(environ);
-          if (threadId !== undefined && heldThreads.has(threadId)) {
+          if (threadId !== null && heldThreads.has(threadId)) {
             belongsToHeld = true;
             break;
           }
