@@ -412,10 +412,13 @@ ask() {
   fi
 }
 
+# rebuilt <version>: whether it is the installed nightly, composed again since with other patches of mine.
+rebuilt() { [[ -n $1 && $1 == "$(version_of "$app")" ]] && echo yes; }
+
 # news: downloads the nightly `take` brought, once it passed its checks on GitHub, and offers it in the app, which shows it
 # until it is installed.
 news() {
-  local file version left checks
+  local file version left checks same=
   is_mine "$app" || return 0
   withdraw
   version=$(<"$home/nightly-version")
@@ -423,7 +426,7 @@ news() {
   # Built but not on offer means the PC went down in between.
   [[ ! -f $file || ! -f $home/feed/nightly-linux.yml ||
     ! $file -ef $home/feed/$(sed -n 's/^path: //p' "$home/feed/nightly-linux.yml") ]] || return 0
-  newer "$version" "$(version_of "$app")" || return 0
+  newer "$version" "$(version_of "$app")" || same=$(rebuilt "$version") || return 0
   # It installs itself once the PC is idle, and I would lose what these patches do, the careful restart among them.
   left=$(paste -sd ' ' "$home/nightly-left-out")
   left=${left// /, }
@@ -454,7 +457,8 @@ news() {
     tell 'Saiu uma nightly nova, mas não consegui baixar a minha versão dela.'
     return 1
   }
-  publish "$file" "$(notes "$(g rev-parse refs/heads/patched/nightly)" "$version")"
+  # The app compares only the numbers of the nightlies, so it would never take this one. `idle` does.
+  if [[ -n $same ]]; then touch "$file"; else publish "$file" "$(notes "$(g rev-parse refs/heads/patched/nightly)" "$version")"; fi
   keep_newest "$home/builds" '*' 3
 }
 
@@ -653,20 +657,28 @@ away() {
 
 # idle: restarts into the nightly the app offers while no thread works and nothing heavy runs, so an update needs no click.
 # Threads that go on through the restart do not hold it, and then it waits until I am away instead.
-# Only into a newer one, only when the app is one of mine, and not into one that already failed to open.
+# Only into a newer one or the same one with newer patches of mine, only when the app is one of mine, and not into one that already failed to open.
 idle() {
-  local offered=$home/feed/nightly-linux.yml version file
-  [[ -f $offered && ! -e $home/hold-build ]] && is_mine "$app" || return 0
-  version=$(sed -n 's/^version: //p' "$offered")
-  newer "$version" "$(version_of "$app")" && [[ $version != "$(cat "$home/failed-install" 2>/dev/null)" ]] || return 0
+  local offered=$home/feed/nightly-linux.yml installed version file next=
+  [[ ! -e $home/hold-build ]] && is_mine "$app" || return 0
+  installed=$(version_of "$app")
+  version=$(sed -n 's/^version: //p' "$offered" 2>/dev/null) || :
+  if newer "$version" "$installed"; then
+    for file in "$home/builds/$version"-*/T3-Code.AppImage; do
+      [[ ! $file -ef $home/feed/$(sed -n 's/^path: //p' "$offered") ]] || next=$file
+    done
+  else
+    # The same nightly with newer patches of mine: downloaded after this app was installed, and not what is installed.
+    version=$installed
+    file=$home/builds/$version-$(g rev-parse --short=12 refs/heads/patched/nightly)/T3-Code.AppImage
+    [[ ! $file -nt $app ]] || cmp -s "$file" "$app" || next=$file
+  fi
+  [[ -n $next && $version != "$(cat "$home/failed-install" 2>/dev/null)" ]] || return 0
   app_pid >/dev/null || return 0
   pc_busy && return 0
   # The file wait-for-threads holds the restart until no thread works, whether they would go on or not.
   if threads_working; then [[ ! -e $home/wait-for-threads ]] && away && keeps_agents || return 0; fi
-  for file in "$home/builds/$version"-*/T3-Code.AppImage; do
-    [[ $file -ef $home/feed/$(sed -n 's/^path: //p' "$offered") ]] || continue
-    restart_into "$file"
-  done
+  restart_into "$next"
 }
 
 restart_into() {
