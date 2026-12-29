@@ -39,6 +39,8 @@ export interface StoryProviderConfig {
   readonly scriptNativeTurnKept?: boolean;
   readonly supportsResumeTurn?: boolean;
   readonly reportsSteerAcceptance?: boolean;
+  /** What the provider answers when asked to give an unread steer back. */
+  readonly withdrawsSteers?: boolean;
   readonly reportsLaunchNoticeReads?: boolean;
   readonly prefersMessageReferences?: boolean;
   readonly backgroundTasksEndWithProcess?: true;
@@ -310,6 +312,9 @@ export const make = (input: {
               raw: steer,
             })
             .pipe(Effect.asVoid),
+        ...(input.config.withdrawsSteers === undefined
+          ? {}
+          : { withdrawSteer: () => Effect.succeed(input.config.withdrawsSteers === true) }),
         interruptTurn: (interrupt) =>
           calls
             .suspend("interruptTurn", {
