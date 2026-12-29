@@ -214,6 +214,57 @@ describe("Spec: Steering & Completion Races", () => {
     );
   });
 
+  describe("taking back an unread steer", () => {
+    const steering = (withdrawsSteers: boolean) =>
+      Story.make({
+        name: `withdraw-steer-${withdrawsSteers}`,
+        providers: { codex: { driver: "codex", reportsSteerAcceptance: true, withdrawsSteers } },
+      });
+    const t1 = Thread.ref("withdraw-steer");
+    const unreadSteer = (text: string) => [
+      Story.when(Thread.steer(t1, text)),
+      Story.call(Provider.steerTurn, { threadId: t1, text }),
+      Story.succeed(Provider.steerTurn),
+      Story.emit(Provider.steerUpdated(t1, { status: "pending" })),
+    ];
+
+    it.effect("holds it for editing, and steers again with the corrected text", () =>
+      steering(true)(
+        Story.runningTurn(t1, "first"),
+        ...unreadSteer("typo"),
+        Story.withdrawSteer(t1, "typo", "withdrawn"),
+        Story.runs(t1, ["running", "queued:held"]),
+        Story.when(Thread.editQueued(t1, 0, { text: "fixed" })),
+        Story.when(Thread.promoteQueued(t1)),
+        Story.call(Provider.steerTurn, { threadId: t1, text: "fixed" }),
+        Story.succeed(Provider.steerTurn),
+        // The corrected steer can be taken back again.
+        Story.emit(Provider.steerUpdated(t1, { status: "pending" })),
+        Story.withdrawSteer(t1, "fixed", "withdrawn"),
+        Story.runs(t1, ["running", "cancelled", "queued:held"]),
+        Story.emit(Provider.turnCompleted(t1)),
+        // The turn ended during the edit, so the message waits instead of starting by itself.
+        Story.runs(t1, ["completed", "cancelled", "queued:held"]),
+        Story.when(Thread.editQueued(t1, 0, { text: "fixed twice" })),
+        Story.when(Thread.startQueued(t1)),
+        Story.turnStarts(t1, "fixed twice"),
+        Story.emit(Provider.turnCompleted(t1)),
+      ),
+    );
+
+    it.effect("leaves a steer the agent has already read", () =>
+      steering(false)(
+        Story.runningTurn(t1, "first"),
+        ...unreadSteer("follow-up"),
+        Story.withdrawSteer(t1, "follow-up", "already_read"),
+        Story.runs(t1, ["running"]),
+        Story.emit(Provider.steerUpdated(t1, { status: "completed" })),
+        Story.emit(Provider.turnCompleted(t1)),
+        Story.runs(t1, ["completed"]),
+      ),
+    );
+  });
+
   it.effect("a failed run's unanswered steer does not block the next send", () => {
     const t1 = Thread.ref("failed-with-unanswered-steer");
     return story(

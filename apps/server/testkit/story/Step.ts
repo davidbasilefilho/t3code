@@ -71,6 +71,12 @@ export type Step =
       readonly expected: boolean;
     }
   | { readonly _tag: "ResumeQueuedRuns" }
+  | {
+      readonly _tag: "WithdrawSteer";
+      readonly threadId: ThreadId;
+      readonly text: string;
+      readonly outcome: "withdrawn" | "already_read";
+    }
   | { readonly _tag: "CloseSession"; readonly threadId: ThreadId }
   | { readonly _tag: "FailWrites"; readonly failing: boolean | "refused" }
   | { readonly _tag: "Advance"; readonly by: Duration.Input }
@@ -174,6 +180,13 @@ export const browserFocus = (threadId: ThreadId, expected: boolean): Step => ({
   threadId,
   expected,
 });
+
+/** Takes back the steer with this text, as the edit button on an unread steer does. */
+export const withdrawSteer = (
+  threadId: ThreadId,
+  text: string,
+  outcome: "withdrawn" | "already_read",
+): Step => ({ _tag: "WithdrawSteer", threadId, text, outcome });
 
 export const resumeQueuedRuns = (): Step => ({ _tag: "ResumeQueuedRuns" });
 
