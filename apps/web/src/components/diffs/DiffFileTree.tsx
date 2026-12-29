@@ -33,7 +33,7 @@ export type { DiffFileTreeEntry } from "./diffFileTree.logic";
 
 // Session-only: a remounted tree with the same expansionKey collapses the folders it left collapsed,
 // including folders from later diff pages once they load again.
-const collapsedDirectoriesByExpansionKey = new Map<string, ReadonlyArray<string>>();
+const collapsedDirectoriesByExpansionKey = new Map<string, ReadonlySet<string>>();
 const handledRevealsByExpansionKey = new Map<
   string,
   { path: string; revealRequestId: number | string }
