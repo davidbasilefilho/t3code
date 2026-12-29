@@ -1,3 +1,5 @@
+import * as NodeUtil from "node:util";
+
 import {
   CommandId,
   ProviderThreadId,
@@ -11,7 +13,7 @@ import {
 } from "@t3tools/contracts/baseSchemas";
 import {
   type OrchestrationV2Run,
-  type OrchestrationV2ProviderThread,
+  OrchestrationV2ProviderThread,
   type OrchestrationV2Subagent,
   type OrchestrationV2TurnItem,
   OrchestrationV2DomainEvent,
@@ -36,6 +38,7 @@ import * as RcMap from "effect/RcMap";
 import * as Semaphore from "effect/Semaphore";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
+import * as Struct from "effect/Struct";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as SqlError from "effect/sql/SqlError";
 
@@ -134,6 +137,8 @@ export interface EventSinkV2Shape {
     >;
     /** Return no events unless this holds at commit time. */
     readonly onlyIf?: Effect.Effect<boolean>;
+    /** For a paired [node.updated, turn-item.updated] write, drop the node unless this holds at commit time. */
+    readonly onlyIfNode?: Effect.Effect<boolean>;
     readonly guardPendingRequestCancellations?: boolean;
     readonly commandId?: CommandId;
     readonly events: ReadonlyArray<OrchestrationV2DomainEvent>;
@@ -183,7 +188,7 @@ export interface EventSinkV2Shape {
     readonly keepStoredContextUsage?: boolean;
     /** Leaves out each provider-turn.updated whose stored turn has already ended. */
     readonly keepEndedProviderTurns?: boolean;
-    /** Also refuse unless each of these turns is still stored as cancelled or interrupted. */
+    /** Let pending completions settle, then refuse unless each turn is still cancelled or interrupted. */
     readonly whileProviderTurnsStopped?: ReadonlyArray<ProviderTurnId>;
   }) => Effect.Effect<
     {
@@ -212,7 +217,7 @@ export interface EventSinkV2Shape {
     },
     EventSinkV2Error
   >;
-  /** Commits only if the full provider row equals expected; some writers do not advance updatedAt. */
+  /** Compare the full row with missing defaults filled in. Some writers do not advance updatedAt. */
   readonly writeIfProviderThreadUnchanged: (input: {
     readonly expected: OrchestrationV2ProviderThread;
     readonly events: ReadonlyArray<OrchestrationV2DomainEvent>;
@@ -335,6 +340,30 @@ const reactorBatch = (
 export class EventSinkV2 extends Context.Service<EventSinkV2, EventSinkV2Shape>()(
   "t3/orchestration-v2/EventSink/EventSinkV2",
 ) {}
+
+// Decode only the defaults. Decoding a stored row can discard unknown fields
+// or turn a newer task kind into "background_task".
+const providerThreadDefaults = Schema.decodeSync(
+  OrchestrationV2ProviderThread.mapFields(
+    Struct.pick(["pendingBackgroundTasks", "contextUsage", "nativeMetadata", "goal"]),
+  ),
+)({});
+
+const providerThreadWithDefaults = (json: string) => ({
+  ...providerThreadDefaults,
+  ...(JSON.parse(json) as Record<string, unknown>),
+});
+
+const matchesProviderThreadWithDefaults = (stored: string, expected: string) => {
+  try {
+    return NodeUtil.isDeepStrictEqual(
+      providerThreadWithDefaults(stored),
+      providerThreadWithDefaults(expected),
+    );
+  } catch {
+    return false;
+  }
+};
 
 const layerBase: Layer.Layer<
   EventSinkV2,
@@ -886,7 +915,11 @@ const layerBase: Layer.Layer<
       input: Parameters<EventSinkV2Shape["writeWithEffects"]>[0] &
         Pick<
           Parameters<EventSinkV2Shape["write"]>[0],
-          "moveTurnItemToEnd" | "skipUnchangedNode" | "decoded" | "replaceProviderSessionSequences"
+          | "moveTurnItemToEnd"
+          | "onlyIfNode"
+          | "skipUnchangedNode"
+          | "decoded"
+          | "replaceProviderSessionSequences"
         >,
     ) {
       yield* Effect.annotateCurrentSpan({
@@ -915,6 +948,7 @@ const layerBase: Layer.Layer<
         (input.events.length === 1 || pair) &&
         input.effects.length === 0 &&
         input.onlyIf === undefined &&
+        input.onlyIfNode === undefined &&
         input.replaceProviderSessionSequences === undefined &&
         input.commandId === undefined &&
         input.unlessNativeThreadOwned === undefined &&
@@ -972,16 +1006,31 @@ const layerBase: Layer.Layer<
         Effect.gen(function* () {
           let pending = input.events;
           if (
-            input.skipUnchangedNode &&
+            input.events.length === 2 &&
             first?.type === "node.updated" &&
-            (input.events.length === 1 || pair) &&
-            (yield* projectionStore.isNodeStored(first.payload))
+            second?.type === "turn-item.updated" &&
+            input.onlyIfNode !== undefined
           ) {
-            if (!pair) return { committed: [], outcomes: [] };
-            pending = [second];
-          }
-          if (input.onlyIf !== undefined && !(yield* input.onlyIf)) {
-            return { committed: [], outcomes: [] };
+            const keepNode =
+              (!(input.skipUnchangedNode && pair) ||
+                !(yield* projectionStore.isNodeStored(first.payload))) &&
+              (yield* input.onlyIfNode);
+            const keepItem = input.onlyIf === undefined || (yield* input.onlyIf);
+            pending = [...(keepNode ? [first] : []), ...(keepItem ? [second] : [])];
+            if (pending.length === 0) return { committed: [], outcomes: [] };
+          } else {
+            if (
+              input.skipUnchangedNode &&
+              first?.type === "node.updated" &&
+              (input.events.length === 1 || pair) &&
+              (yield* projectionStore.isNodeStored(first.payload))
+            ) {
+              if (!pair) return { committed: [], outcomes: [] };
+              pending = [second];
+            }
+            if (input.onlyIf !== undefined && !(yield* input.onlyIf)) {
+              return { committed: [], outcomes: [] };
+            }
           }
           // Check ownership in the same transaction that claims the native session.
           const imported = input.unlessNativeThreadOwned;
@@ -1061,7 +1110,7 @@ const layerBase: Layer.Layer<
           "orchestration_v2.thread_id": input.threadId,
         });
 
-        return yield* commitThenPublish(
+        const write = commitThenPublish(
           [input.threadId, ...projectedThreadIds(input.events)],
           Effect.gen(function* () {
             const rows = yield* sql<{
@@ -1114,10 +1163,15 @@ const layerBase: Layer.Layer<
                   AND status NOT IN ('cancelled', 'interrupted')
                 LIMIT 1
               `;
-              if (reported.length > 0) {
+              const reports =
+                reported.length > 0
+                  ? []
+                  : coordinator.pendingTurnReports(input.whileProviderTurnsStopped);
+              if (reported.length > 0 || reports.length > 0) {
                 return {
                   committed: false as const,
                   storedEvents: [] as ReadonlyArray<OrchestrationV2StoredEvent>,
+                  reports,
                 };
               }
             }
@@ -1170,6 +1224,14 @@ const layerBase: Layer.Layer<
               yield* publishStoredEvents(result.storedEvents, result.outcomes);
             }),
         );
+        // A completion needs this same writer. Outside the transaction wait for just one
+        // report, since a second subscriber may still be processing a copy of the same event.
+        let result = yield* write;
+        while (result.reports?.length) {
+          yield* Effect.raceAll(result.reports);
+          result = yield* write;
+        }
+        return result;
       },
     );
 
@@ -1279,12 +1341,17 @@ const layerBase: Layer.Layer<
       readStoredPayload: Effect.Effect<ReadonlyArray<{ readonly payload_json: string }>, E>,
       expectedJson: string,
       events: ReadonlyArray<OrchestrationV2DomainEvent>,
+      matchesWithDefaults?: (stored: string, expected: string) => boolean,
     ) =>
       commitThenPublish(
         projectedThreadIds(events),
         Effect.gen(function* () {
           const rows = yield* readStoredPayload;
-          if (rows[0]?.payload_json !== expectedJson) {
+          const stored = rows[0]?.payload_json;
+          if (
+            stored === undefined ||
+            (stored !== expectedJson && !matchesWithDefaults?.(stored, expectedJson))
+          ) {
             return {
               committed: false as const,
               storedEvents: [] as ReadonlyArray<OrchestrationV2StoredEvent>,
@@ -1319,6 +1386,7 @@ const layerBase: Layer.Layer<
         `,
         expectedJson,
         input.events,
+        matchesProviderThreadWithDefaults,
       );
     });
 
