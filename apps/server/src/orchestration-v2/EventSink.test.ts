@@ -687,8 +687,9 @@ describe("EventSinkV2 batching and isolation", () => {
         });
         const logged = expected.map(withoutOutput);
         assert.deepEqual((yield* Fiber.join(live)).map(withoutOutput), logged);
-        // The log drops a node's older state. A tool with no run also keeps the event that placed it.
-        const kept = logged.filter(({ event }) => event.id !== "node:running");
+        // The log drops older states. A tool with no run also keeps the event that placed it.
+        const replaced = ["node:running", "node:completed", "item:completed"];
+        const kept = logged.filter(({ event }) => !replaced.includes(event.id));
         assert.deepEqual(yield* stream.pipe(Stream.take(kept.length), Stream.runCollect), kept);
       }).pipe(Effect.provide(fileLayer));
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
