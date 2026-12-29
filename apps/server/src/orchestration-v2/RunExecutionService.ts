@@ -2616,6 +2616,15 @@ export const layer: Layer.Layer<
               return !assistantStreaming.holds(event, DateTime.toEpochMillis(yield* DateTime.now));
             }),
             { threadId: input.run.threadId, delegated: isDelegatedAppThread(input.appThread) },
+            Effect.fnUntraced(function* (event) {
+              return (
+                event.type === "provider_turn.updated" &&
+                event.providerTurn.runAttemptId === input.attempt.id &&
+                event.providerTurn.providerThreadId === input.providerThread.id &&
+                !viewers.isViewed(input.run.threadId) &&
+                usage.holds(event, DateTime.toEpochMillis(yield* DateTime.now))
+              );
+            }),
           )
           .pipe(
             Effect.ensuring(closeIdleFlush),
