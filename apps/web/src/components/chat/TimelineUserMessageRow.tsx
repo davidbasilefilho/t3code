@@ -1449,7 +1449,8 @@ function UserMessageDeliveryMarker({ row }: { row: Extract<TimelineRow, { kind: 
     status: row.projectedItem?.item.status,
     continuesSteer: row.continuesSteer === true,
   });
-  if (delivery === null) return null;
+  const editSteer = <EditSteerButton row={row} />;
+  if (delivery === null) return editSteer;
   const failed = delivery.state === "failed";
   const cancelled = delivery.state === "cancelled";
   const unread = delivery.state === "unread";
@@ -1461,7 +1462,7 @@ function UserMessageDeliveryMarker({ row }: { row: Extract<TimelineRow, { kind: 
     <span className="text-destructive">{gt({ context: "steer status" })`Cancelled`}</span>
   ) : null;
   if (!delivery.isSteer) return <div className={className}>{problem}</div>;
-  return (
+  const label = (
     <SharedTooltipTrigger
       render={<div className={className} data-user-message-intent={intent} />}
       label={
@@ -1482,6 +1483,44 @@ function UserMessageDeliveryMarker({ row }: { row: Extract<TimelineRow, { kind: 
         : gt({ context: "noun, a message that steers the running turn" })`Steer`}
       {problem ? <span aria-hidden="true">·</span> : null}
       {problem}
+    </SharedTooltipTrigger>
+  );
+  if (!unread) return label;
+  return (
+    <div className="flex items-center justify-end gap-1">
+      {label}
+      {editSteer}
+    </div>
+  );
+}
+
+/** Steers sent in a row share the first one's label, so each has its own button. */
+function EditSteerButton({ row }: { row: Extract<TimelineRow, { kind: "message" }> }) {
+  const { onEditSteer, editSteerBlockedReason } = use(TimelineRowCtx);
+  const gt = useGT();
+  const { message } = row;
+  if (
+    onEditSteer === undefined ||
+    row.projectedItem?.item.status !== "pending" ||
+    (message.inputIntent !== "steer" && message.inputIntent !== "promoted_queued_to_steer") ||
+    resolveUserMessagePresentation(message).attribution !== null
+  ) {
+    return null;
+  }
+  return (
+    <SharedTooltipTrigger
+      render={<span className="flex shrink-0" />}
+      label={editSteerBlockedReason ?? gt`Edit in the composer`}
+    >
+      <Button
+        size="icon-xs"
+        variant="ghost-muted"
+        aria-label={gt`Edit in the composer`}
+        disabled={editSteerBlockedReason !== null}
+        onClick={() => onEditSteer(message.id)}
+      >
+        <PencilIcon />
+      </Button>
     </SharedTooltipTrigger>
   );
 }
