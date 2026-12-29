@@ -3891,6 +3891,10 @@ export default function ChatView(props: ChatViewProps) {
       : undefined) ??
     steerShortcuts[0] ??
     null;
+  const queuedRunEditBlocked = queuedRunEditBlockedReason(
+    { openQuestionCount: pendingUserInputs.length },
+    messages,
+  );
   const queuedRunsControl =
     isServerThread && activeThread ? (
       <>
@@ -3907,10 +3911,7 @@ export default function ChatView(props: ChatViewProps) {
           editingRunId={queuedRunEdit.editingRunId}
           isSavingEdit={queuedRunEdit.isSaving}
           workspaceMissing={missingWorkspace !== null}
-          editBlockedReason={queuedRunEditBlockedReason(
-            { openQuestionCount: pendingUserInputs.length },
-            messages,
-          )}
+          editBlockedReason={queuedRunEditBlocked}
           onEditQueuedRun={queuedRunEdit.beginEdit}
           onCancelEdit={queuedRunEdit.cancelEdit}
           timestampFormat={timestampFormat}
@@ -4424,6 +4425,12 @@ export default function ChatView(props: ChatViewProps) {
                   threadStartCheckpointAvailable={threadStartCheckpointAvailable}
                   availableRevertTurnCounts={availableRevertTurnCounts}
                   onRevertToTurnCount={onRevertTimelineTurnStable}
+                  onEditSteer={canOperateThread ? queuedRunEdit.editSteer : undefined}
+                  editSteerBlockedReason={
+                    queuedRunEdit.isEditing
+                      ? messages(msg("Finish editing the queued message first"))
+                      : queuedRunEditBlocked
+                  }
                   onUseArtifactTemplate={insertArtifactTemplateStable}
                   onSendAppMessage={sendAppMessageStable}
                   isRevertingCheckpoint={isRevertingCheckpoint}
@@ -4715,6 +4722,7 @@ export default function ChatView(props: ChatViewProps) {
                                 onExpandImage={onExpandDraftImage}
                                 onFileOpen={openFileAttachmentStable}
                                 editingQueuedAttachments={queuedRunEdit.editingAttachments}
+                                sendsEditedQueuedMessage={queuedRunEdit.sendsOnSave}
                                 removedEditingQueuedAttachments={
                                   queuedRunEdit.removedEditingAttachments
                                 }
