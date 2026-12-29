@@ -1,4 +1,5 @@
 import { TextGenerationError } from "@t3tools/contracts/git";
+import { withCleanStartOption } from "@t3tools/shared/cleanStart";
 import { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
 import { ProviderSetupError, type ProviderInstallState } from "@t3tools/contracts/providerSetup";
 import type { ServerProvider } from "@t3tools/contracts/server";
@@ -25,7 +26,7 @@ import { makeCodexManagedRuntime } from "../CodexManagedRuntime.ts";
 import { CodexInstallationError, type CodexExecutable } from "../CodexInstallation.ts";
 import { ProviderDriverError } from "../Errors.ts";
 import { makeLazyProviderAdapter } from "@t3tools/provider-core/server/lazyAdapter";
-import { turnScopedSelectionTransition } from "@t3tools/provider-core/server/selectionTransition";
+import { cleanStartSelectionTransition } from "@t3tools/provider-core/server/selectionTransition";
 import {
   codexViewedIdlePolicy,
   CodexProviderCapabilities,
@@ -263,19 +264,21 @@ export const makeManagedCodexProvider = Effect.fn("makeManagedCodexProvider")(fu
           auth: managedAuth,
           version: draft.version ?? executable.value.version,
           usageLimits,
-          models: draft.models.map((model) => ({
-            ...model,
-            ...(model.capabilities
-              ? {
-                  capabilities: {
-                    ...model.capabilities,
-                    optionDescriptors: (model.capabilities.optionDescriptors ?? []).filter(
-                      (option) => option.id !== "serviceTier",
-                    ),
-                  },
-                }
-              : {}),
-          })),
+          models: draft.models.map((model) =>
+            withCleanStartOption({
+              ...model,
+              ...(model.capabilities
+                ? {
+                    capabilities: {
+                      ...model.capabilities,
+                      optionDescriptors: (model.capabilities.optionDescriptors ?? []).filter(
+                        (option) => option.id !== "serviceTier",
+                      ),
+                    },
+                  }
+                : {}),
+            }),
+          ),
           setup,
           runtimePaths,
           ...(draft.slashCommands
@@ -378,7 +381,8 @@ export const makeManagedCodexProvider = Effect.fn("makeManagedCodexProvider")(fu
     requiresInstallationWhileRunning: true,
     viewedIdlePolicy: codexViewedIdlePolicy,
     getCapabilities: () => Effect.succeed(CodexProviderCapabilities),
-    planSelectionTransition: () => Effect.succeed(turnScopedSelectionTransition()),
+    planSelectionTransition: (transition) =>
+      Effect.succeed(cleanStartSelectionTransition(transition)),
     hasNeedsOwnTurn: true,
     loadModule: () => import("../../orchestration-v2/Adapters/CodexAdapter.ts"),
     create: ({ createCodexAdapter }) =>

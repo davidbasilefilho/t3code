@@ -1,3 +1,4 @@
+import { withCleanStartOption } from "@t3tools/shared/cleanStart";
 import { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
 import { ProviderSetupError } from "@t3tools/contracts/providerSetup";
 import type { ServerProviderModel } from "@t3tools/contracts/server";
@@ -17,7 +18,7 @@ import {
   makeLazyProviderAdapter,
   makeLazyProviderTextGeneration,
 } from "@t3tools/provider-core/server/lazyAdapter";
-import { turnScopedSelectionTransition } from "@t3tools/provider-core/server/selectionTransition";
+import { cleanStartSelectionTransition } from "@t3tools/provider-core/server/selectionTransition";
 import * as ProviderHost from "@t3tools/provider-core/server/ProviderHost";
 import type { CursorAdapterDriverEnv } from "./adapter.ts";
 import { CursorProviderCapabilities } from "./capabilities.ts";
@@ -187,6 +188,7 @@ export const CursorDriver: ProviderDriver<
     const stampSnapshot: typeof stampIdentity = (draft) =>
       stampIdentity({
         ...draft,
+        models: draft.models.map(withCleanStartOption),
         setup: { canAuthenticate: !auth.usesApiKey, canInstall: false },
         auth: {
           ...draft.auth,
@@ -203,7 +205,8 @@ export const CursorDriver: ProviderDriver<
       instanceId,
       driver: DRIVER_KIND,
       getCapabilities: () => Effect.succeed(CursorProviderCapabilities),
-      planSelectionTransition: () => Effect.succeed(turnScopedSelectionTransition()),
+      planSelectionTransition: (transition) =>
+        Effect.succeed(cleanStartSelectionTransition(transition)),
       loadModule: () => import("./adapter.ts"),
       create: ({ makeCursorAdapter }) =>
         makeCursorAdapter({

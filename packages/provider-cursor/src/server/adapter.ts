@@ -8,6 +8,7 @@ import type {
   SettingSource,
   ToolCall,
 } from "@cursor/sdk";
+import { isCleanStart } from "@t3tools/shared/cleanStart";
 import { isSkillDisabled } from "@t3tools/shared/agentTools";
 import { splitsSurrogatePair } from "@t3tools/shared/assistantCitations";
 import { imageMimeTypeFromBytes } from "@t3tools/shared/image";
@@ -105,7 +106,7 @@ import {
   makeProviderFailure,
   makeProviderRetryTurnItem,
 } from "@t3tools/provider-core/server/failure";
-import { turnScopedSelectionTransition } from "@t3tools/provider-core/server/selectionTransition";
+import { cleanStartSelectionTransition } from "@t3tools/provider-core/server/selectionTransition";
 import {
   isProviderNativeImageAttachment,
   providerMessageTextWithAttachmentPaths,
@@ -165,11 +166,12 @@ export function cursorRuntimeAgentPolicy(
 
 export function cursorMcpServers(
   session: McpProviderSession.McpProviderSessionConfig | undefined,
+  cleanStart = false,
 ): Record<string, McpServerConfig> | undefined {
   if (session === undefined) {
     return undefined;
   }
-  const servers = session.tools?.servers ?? [];
+  const servers = cleanStart ? [] : (session.tools?.servers ?? []);
   return {
     ...Object.fromEntries(
       servers.map((server): [string, McpServerConfig] => [
@@ -277,6 +279,8 @@ const CURSOR_AGENT_SETTING_SOURCES = [
   "plugins",
 ] as const satisfies ReadonlyArray<SettingSource>;
 
+const CURSOR_PERSONAL_SETTING_SOURCES: ReadonlySet<SettingSource> = new Set(["user", "plugins"]);
+
 /**
  * Whether the checkout's own Cursor config (settings, hooks, MCP servers) may load: only
  * unrestricted turns. Other turns get the checkout's rules through the request context.
@@ -315,9 +319,11 @@ export function makeCursorAgentOptions(input: {
         ? {}
         : { dirs: [...input.runtimePolicy.workspace.extraRoots] }),
       autoReview: policy.autoReview,
-      settingSources: cursorLoadsProjectConfig(input.runtimePolicy, input.platform)
-        ? [...CURSOR_AGENT_SETTING_SOURCES]
-        : CURSOR_AGENT_SETTING_SOURCES.filter((source) => source !== "project"),
+      settingSources: CURSOR_AGENT_SETTING_SOURCES.filter(
+        (source) =>
+          (source !== "project" || cursorLoadsProjectConfig(input.runtimePolicy, input.platform)) &&
+          (!isCleanStart(input.modelSelection) || !CURSOR_PERSONAL_SETTING_SOURCES.has(source)),
+      ),
       sandboxOptions: {
         enabled: policy.sandboxEnabled,
       },
@@ -1177,9 +1183,11 @@ export const makeCursorAdapter = Effect.fn("makeCursorAdapter")(function* (
     getCapabilities: Effect.fn("CursorAdapter.getCapabilities")(function () {
       return Effect.succeed(CursorProviderCapabilities);
     }),
-    planSelectionTransition: Effect.fn("CursorAdapter.planSelectionTransition")(function () {
-      return Effect.succeed(turnScopedSelectionTransition());
-    }),
+    planSelectionTransition: Effect.fn("CursorAdapter.planSelectionTransition")(
+      function (transition) {
+        return Effect.succeed(cleanStartSelectionTransition(transition));
+      },
+    ),
     openSession: Effect.fn("CursorAdapter.openSession")(
       function* (input: ProviderAdapter.ProviderAdapterOpenSessionInput) {
         const sessionScope = yield* Effect.scope;
@@ -3680,7 +3688,7 @@ export const makeCursorAdapter = Effect.fn("makeCursorAdapter")(function* (
               }
               const mcpServers = blocked.has(T3_MCP_SERVER)
                 ? undefined
-                : cursorMcpServers(mcpSession);
+                : cursorMcpServers(mcpSession, isCleanStart(turnInput.modelSelection));
               // A captain gets its own instructions and only T3's tools.
               const captain = McpProviderSession.isCaptainSession(mcpSession);
               const access =

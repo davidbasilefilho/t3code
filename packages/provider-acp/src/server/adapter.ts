@@ -48,6 +48,7 @@ import { neutralizeAssistantCitationSlashCommands } from "@t3tools/shared/assist
 import { imageMimeTypeFromBytes } from "@t3tools/shared/image";
 import { AgentScope, AgentScopeThreadId } from "@t3tools/shared/AgentScope";
 import { parseGrepOutput } from "@t3tools/shared/grepOutput";
+import { isCleanStart } from "@t3tools/shared/cleanStart";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { HTML_RENDER_TOOL_NAME } from "@t3tools/shared/htmlRender";
 import {
@@ -310,6 +311,7 @@ const NATIVE_GOAL_TERMINAL_MARKER = /<!--\s*GOAL_(?:COMPLETE|CANCELLED)\s*-->/;
 export interface AcpAdapterRuntimeInput {
   readonly cwd: string;
   readonly runtimePolicy: ProviderAdapter.ProviderAdapterRuntimePolicy;
+  readonly cleanStart?: boolean;
   readonly extraRoots?: ReadonlyArray<string>;
   readonly mcpServers: ReadonlyArray<EffectAcpSchema.McpServer>;
   readonly acpMcpServers?: ReadonlyArray<EffectAcpSchema.McpServer>;
@@ -4400,6 +4402,7 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
             );
           },
         );
+        let cleanStart = isCleanStart(input.modelSelection);
         const makeRuntimeInput = (
           runtimeGeneration: number,
           agentRequests: Set<string>,
@@ -4411,6 +4414,7 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
           return {
             cwd: sessionCwd,
             runtimePolicy: input.runtimePolicy,
+            ...(cleanStart ? { cleanStart } : {}),
             ...(input.runtimePolicy.workspace === undefined
               ? {}
               : { extraRoots: input.runtimePolicy.workspace.extraRoots }),
@@ -13096,6 +13100,11 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
             useProviderThreadIdentity(turnInput.providerThread);
             // load/resume can invoke client methods; install the incoming policy before activation.
             latestRuntimePolicy = turnInput.runtimePolicy;
+            // The process reads its configuration once, so a changed choice needs a new one.
+            if (cleanStart !== isCleanStart(turnInput.modelSelection)) {
+              cleanStart = !cleanStart;
+              yield* Ref.set(runtimeRestartRequired, true);
+            }
             let requestedSessionId: string;
             if (turnInput.providerThread.nativeThreadRef === null) {
               const prewarmedId = yield* claimPrewarmedSession(turnInput.threadId);
