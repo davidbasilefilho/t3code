@@ -5,6 +5,7 @@ import type {
 } from "@cursor/sdk";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import type { ServerProviderModel } from "@t3tools/contracts/server";
+import { CLEAN_START_OPTION_ID } from "@t3tools/shared/cleanStart";
 import { getProviderOptionCurrentValue } from "@t3tools/shared/model";
 
 const CURSOR_SDK_PARAMETER_TO_PROVIDER_OPTION: Readonly<Record<string, string>> = {
@@ -93,7 +94,7 @@ export function cursorSdkModelSelection(
   models: ReadonlyArray<ServerProviderModel> = [],
   sdkModels: ReadonlyArray<SDKModel> = [],
 ): CursorSdkModelSelection {
-  const explicit = modelSelection.options ?? [];
+  const explicit = (modelSelection.options ?? []).filter(({ id }) => id !== CLEAN_START_OPTION_ID);
   const descriptors =
     findCursorModel(models, modelSelection.model)?.capabilities?.optionDescriptors ?? [];
   // Some Cursor plans reject runs that leave a catalog parameter unset; T3 keeps Fast off until picked.

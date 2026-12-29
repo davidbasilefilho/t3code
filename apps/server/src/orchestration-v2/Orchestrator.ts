@@ -122,6 +122,7 @@ import {
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import { Quiescence } from "@t3tools/shared/Quiescence";
 import { threadToolOverridesEqual } from "@t3tools/shared/agentTools";
+import { isCleanStart } from "@t3tools/shared/cleanStart";
 import { modelSelectionsEqual } from "@t3tools/shared/model";
 import { countProjectMonogramGraphemes } from "@t3tools/shared/projectMonogram";
 import { expandAssistantCitationsForProvider } from "@t3tools/shared/assistantCitations";
@@ -2353,22 +2354,33 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
 
   const providerSessionIdFor = (input: {
     readonly adapter: ProviderAdapter.ProviderAdapter["Service"];
-    readonly providerInstanceId: ProviderInstanceId;
+    readonly modelSelection: ModelSelection;
     readonly threadId: ThreadId;
+    readonly current?: ProviderSessionId | null | undefined;
   }) =>
     input.adapter.getCapabilities().pipe(
-      Effect.flatMap((capabilities) =>
-        capabilities.sessions.supportsMultipleProviderThreadsPerSession
-          ? Effect.succeed(
-              idAllocator.derive.providerSession({
-                providerInstanceId: input.providerInstanceId,
-              }),
-            )
-          : idAllocator.allocate.providerSession({
-              providerInstanceId: input.providerInstanceId,
-              threadId: input.threadId,
-            }),
-      ),
+      Effect.flatMap((capabilities) => {
+        const { instanceId: providerInstanceId } = input.modelSelection;
+        if (!capabilities.sessions.supportsMultipleProviderThreadsPerSession) {
+          return input.current != null
+            ? Effect.succeed(input.current)
+            : idAllocator.allocate.providerSession({
+                providerInstanceId,
+                threadId: input.threadId,
+              });
+        }
+        // Clean and ordinary threads read different configuration, so they share separate processes.
+        const cleanStart = isCleanStart(input.modelSelection);
+        const other = idAllocator.derive.providerSession({
+          providerInstanceId,
+          cleanStart: !cleanStart,
+        });
+        return Effect.succeed(
+          input.current != null && input.current !== other
+            ? input.current
+            : idAllocator.derive.providerSession({ providerInstanceId, cleanStart }),
+        );
+      }),
     );
 
   const makeEvent =
@@ -3967,29 +3979,31 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             createdAt: now,
           })
           .pipe(mapQueuedStartError));
-      const providerSessionId =
-        (!canResumeAcrossInstances &&
-        queuedProviderThread.providerSessionId !== null &&
-        !switchPlan?.releaseProviderSessionIds.includes(queuedProviderThread.providerSessionId)
-          ? queuedProviderThread.providerSessionId
-          : null) ??
-        (yield* providerAdapters.get(queuedRun.providerInstanceId).pipe(
-          Effect.flatMap((adapter) =>
-            providerSessionIdFor({
-              adapter,
-              providerInstanceId: queuedRun.providerInstanceId,
-              threadId,
+      const providerSessionId = yield* providerAdapters.get(queuedRun.providerInstanceId).pipe(
+        Effect.flatMap((adapter) =>
+          providerSessionIdFor({
+            adapter,
+            modelSelection: queuedRun.modelSelection,
+            threadId,
+            current:
+              !canResumeAcrossInstances &&
+              queuedProviderThread.providerSessionId !== null &&
+              !switchPlan?.releaseProviderSessionIds.includes(
+                queuedProviderThread.providerSessionId,
+              )
+                ? queuedProviderThread.providerSessionId
+                : null,
+          }),
+        ),
+        Effect.mapError(
+          (cause) =>
+            new OrchestratorDispatchError({
+              commandId,
+              commandType: "message.dispatch",
+              cause,
             }),
-          ),
-          Effect.mapError(
-            (cause) =>
-              new OrchestratorDispatchError({
-                commandId,
-                commandType: "message.dispatch",
-                cause,
-              }),
-          ),
-        ));
+        ),
+      );
       const providerThread: OrchestrationV2ProviderThread = {
         ...deliveryProviderThread,
         providerSessionId,
@@ -8871,15 +8885,14 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         input.modelSelection.instanceId,
         yield* readProviderThreadsRetiredByCompaction(input.projection),
       ).find((candidate) => candidate.id !== providerThread.id);
-      const targetProviderSessionId =
-        existingTargetProviderThread?.providerSessionId ??
-        (yield* mapDispatchError(input.command)(
-          providerSessionIdFor({
-            adapter: targetAdapter,
-            providerInstanceId: input.modelSelection.instanceId,
-            threadId: input.command.threadId,
-          }),
-        ));
+      const targetProviderSessionId = yield* mapDispatchError(input.command)(
+        providerSessionIdFor({
+          adapter: targetAdapter,
+          modelSelection: input.modelSelection,
+          threadId: input.command.threadId,
+          current: existingTargetProviderThread?.providerSessionId,
+        }),
+      );
       const targetProviderThreadBase: OrchestrationV2ProviderThread =
         existingTargetProviderThread === undefined
           ? {
@@ -11045,15 +11058,14 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             }),
         ),
       );
-      const providerSessionId =
-        reusableProviderThread?.providerSessionId ??
-        (yield* mapDispatchError(command)(
-          providerSessionIdFor({
-            adapter,
-            providerInstanceId: modelSelection.instanceId,
-            threadId: command.threadId,
-          }),
-        ));
+      const providerSessionId = yield* mapDispatchError(command)(
+        providerSessionIdFor({
+          adapter,
+          modelSelection,
+          threadId: command.threadId,
+          current: reusableProviderThread?.providerSessionId,
+        }),
+      );
       const providerThreadId =
         reusableProviderThread?.id ??
         idAllocator.derive.pendingProviderThread({ driver: adapter.driver, attemptId });
@@ -11496,15 +11508,14 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             yield* readProviderThreadsRetiredByCompaction(projection),
           )[0]
         : activeProviderThread;
-    const providerSessionId =
-      (canResumeAcrossInstances ? undefined : targetProviderThread?.providerSessionId) ??
-      (yield* mapDispatchError(command)(
-        providerSessionIdFor({
-          adapter,
-          providerInstanceId: modelSelection.instanceId,
-          threadId: command.threadId,
-        }),
-      ));
+    const providerSessionId = yield* mapDispatchError(command)(
+      providerSessionIdFor({
+        adapter,
+        modelSelection,
+        threadId: command.threadId,
+        current: canResumeAcrossInstances ? undefined : targetProviderThread?.providerSessionId,
+      }),
+    );
     const existingProviderSession = projection.providerSessions.find(
       (candidate) => candidate.id === providerSessionId,
     );
