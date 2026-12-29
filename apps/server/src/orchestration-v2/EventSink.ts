@@ -1909,7 +1909,7 @@ const layerBase: Layer.Layer<
         );
       }),
       threadViewers.isViewed,
-      ProviderCommitBatch.GATHER_MILLIS,
+      yield* ProviderCommitBatch.gatherMillis,
     );
 
     return EventSinkV2.of({
