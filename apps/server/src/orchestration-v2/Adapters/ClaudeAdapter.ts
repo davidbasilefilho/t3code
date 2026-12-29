@@ -121,6 +121,7 @@ import * as ProviderProcesses from "../../process/providerProcesses.ts";
 import * as SpawnWorker from "../../process/SpawnWorker.ts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { routineSpan } from "@t3tools/shared/observability";
+import { isCleanStart } from "@t3tools/shared/cleanStart";
 import { applyClaudePromptEffortPrefix, SLASH_COMMAND_PATTERN } from "@t3tools/shared/model";
 import { quoteGitPatchPath } from "@t3tools/shared/gitPatchPath";
 import { compareSemverVersions, parseSemver } from "@t3tools/shared/semver";
@@ -263,6 +264,7 @@ import {
   makeClaudeEnvironment,
   mergeClaudeProcessEnvironment,
   resolveClaudeHomePath,
+  hasClaudeManagedMcpConfig,
 } from "../../provider/Drivers/ClaudeHome.ts";
 import {
   BUNDLED_CLAUDE_MODEL_CATALOG,
@@ -2938,7 +2940,8 @@ function canApplyClaudeSelectionLive(
   return (
     live.settings.alwaysThinkingEnabled === next.settings.alwaysThinkingEnabled &&
     (next.effort !== undefined || live.effort === undefined) &&
-    live.pinnedAlias === next.pinnedAlias
+    live.pinnedAlias === next.pinnedAlias &&
+    live.cleanStart === next.cleanStart
   );
 }
 
@@ -3154,6 +3157,8 @@ export function makeClaudeQueryOptions(input: {
    * The adapter found Claude in Chrome and no explicit choice, so the process starts with
    * CLAUDE_CODE_ENABLE_CFC=1. Claude Code still lets user and managed settings turn it off.
    */
+  /** An administrator's managed-mcp.json, which refuses strictMcpConfig. */
+  readonly managedMcpConfig?: boolean;
   readonly claudeInChrome?: boolean;
 }): ClaudeAgentSdkQueryOptions {
   const compiledSelection = compileClaudeModelSelection(input.modelSelection, input.modelCatalog);
@@ -3182,13 +3187,21 @@ export function makeClaudeQueryOptions(input: {
   const requestThinkingSummaries =
     compiledSelection.settings.alwaysThinkingEnabled !== false &&
     extraArgs["thinking-display"] !== "omitted";
+  const { cleanStart } = compiledSelection;
+  if (cleanStart) {
+    // Keeps sign-in, permissions and administrator policy, and the SDK's own hooks and servers.
+    extraArgs["safe-mode"] = null;
+    delete extraArgs["mcp-config"];
+  }
   if (requestThinkingSummaries && extraArgs["thinking-display"] === undefined) {
     extraArgs["thinking-display"] = "summarized";
   }
   const pluginDirectories =
-    input.settings === undefined ? [] : claudeLaunchArgPluginDirectories(input.settings.launchArgs);
+    input.settings === undefined || cleanStart
+      ? []
+      : claudeLaunchArgPluginDirectories(input.settings.launchArgs);
   // A bare --plugin-dir still reaches Claude, which reports the missing path.
-  if (launchArgPluginDir === null) extraArgs["plugin-dir"] = null;
+  if (launchArgPluginDir === null && !cleanStart) extraArgs["plugin-dir"] = null;
   const threadIdentity: ClaudeAgentSdkThreadIdentity = input.resume
     ? { resume: input.nativeThreadId }
     : { sessionId: input.nativeThreadId };
@@ -3301,6 +3314,8 @@ export function makeClaudeQueryOptions(input: {
       : {}),
     ...(environment === undefined ? {} : { env: environment }),
     ...(input.mcpServers === undefined ? {} : { mcpServers: input.mcpServers }),
+    // Safe mode still connects the account's claude.ai servers.
+    ...(cleanStart && input.managedMcpConfig !== true ? { strictMcpConfig: true } : {}),
     systemPrompt: {
       type: "preset" as const,
       preset: "claude_code" as const,
@@ -3322,7 +3337,7 @@ export function makeClaudeQueryOptions(input: {
               (deviceInstructions
                 ? `\n${T3_CODE_DEVICE_TOOL_INSTRUCTIONS_WITH_TOOL_SEARCH}\n`
                 : "")),
-        ...launchAppendSystemPrompt,
+        ...(cleanStart ? [] : launchAppendSystemPrompt),
       ].join("\n\n"),
     },
     ...(deviceInstructions || browserInstructions || input.onStop !== undefined
@@ -3445,6 +3460,7 @@ export function claudeMcpQueryOverrides(input: {
   readonly mcpSession: McpProviderSession.McpProviderSessionConfig | undefined;
   readonly readOnlySandbox: boolean;
   readonly allowedTools?: ReadonlyArray<string>;
+  readonly cleanStart?: boolean;
 }): {
   readonly allowedTools?: ReadonlyArray<string>;
   readonly mcpServers?: ClaudeQueryOptions["mcpServers"];
@@ -3463,7 +3479,7 @@ export function claudeMcpQueryOverrides(input: {
   return {
     allowedTools: Array.from(new Set([...(input.allowedTools ?? []), ...mcpAllowedTools])),
     mcpServers: {
-      ...claudeUserMcpServers(tools.servers),
+      ...(input.cleanStart === true ? {} : claudeUserMcpServers(tools.servers)),
       [CLAUDE_T3_MCP_SERVER]: {
         type: "http",
         url: session.endpoint,
@@ -17196,6 +17212,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             ...(queryPolicy.allowedTools === undefined
               ? {}
               : { allowedTools: queryPolicy.allowedTools }),
+            cleanStart: isCleanStart(turnInput.modelSelection),
           });
           const environmentKey = ProviderAdapter.runtimePolicyEnvironmentKey(
             turnInput.runtimePolicy,
@@ -17534,6 +17551,13 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             ...(appendSystemPromptFileText === undefined ? {} : { appendSystemPromptFileText }),
             ...(toolSearchOverride === undefined ? {} : { toolSearchOverride }),
             claudeInChrome,
+            ...(compiledSelection.cleanStart
+              ? {
+                  managedMcpConfig: yield* hasClaudeManagedMcpConfig().pipe(
+                    Effect.provideService(FileSystem.FileSystem, fileSystem),
+                  ),
+                }
+              : {}),
           });
           if (shouldResume) {
             yield* adoptClaudeSessionTaskList({

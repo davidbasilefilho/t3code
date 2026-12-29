@@ -634,6 +634,9 @@ const copyAntigravityUserConfigFiles = Effect.fn("copyAntigravityUserConfigFiles
   },
 );
 
+/** Never filled by T3 Code; agy itself keeps empty defaults here. */
+const ANTIGRAVITY_CLEAN_DIRECTORY = "clean";
+
 export const prepareAntigravityProfile = Effect.fn("prepareAntigravityProfile")(function* (input: {
   readonly profileDirectory: string;
   readonly baseEnv?: NodeJS.ProcessEnv;
@@ -742,7 +745,11 @@ export const prepareAntigravityProfile = Effect.fn("prepareAntigravityProfile")(
     ),
   );
 
-  for (const directory of [geminiHome, acpDirectory]) {
+  for (const directory of [
+    geminiHome,
+    acpDirectory,
+    path.join(geminiHome, ANTIGRAVITY_CLEAN_DIRECTORY),
+  ]) {
     yield* fs
       .makeDirectory(directory, { recursive: true, mode: 0o700 })
       .pipe(
@@ -794,24 +801,33 @@ export function buildAntigravityAcpSpawnInput(input: {
   readonly baseEnv?: NodeJS.ProcessEnv;
   readonly auth?: AntigravityAuthConfig;
   readonly logFile?: string | undefined;
+  readonly cleanStart?: boolean;
 }): AcpSessionRuntime.AcpSpawnInput {
+  const { geminiHome } = input.profile;
+  // agy reads the user's rules, skills, plugins, hooks and MCP servers from gemini-dir, and this
+  // folder has none. Sign-in and sessions stay in the profile, where the adapter reads them.
+  const geminiDirectory =
+    input.cleanStart === true ? `${geminiHome}/${ANTIGRAVITY_CLEAN_DIRECTORY}` : geminiHome;
   return {
     command: input.installation.executablePath,
     args: [
       "acp",
       "--gemini-dir",
-      input.profile.geminiHome,
+      geminiDirectory,
       "--app-data-dir",
       // The CLI joins this beneath gemini-dir, including when the value is absolute.
-      "antigravity-acp",
+      input.cleanStart === true ? "../antigravity-acp" : "antigravity-acp",
       ...(input.logFile === undefined ? [] : ["--log-file", input.logFile]),
     ],
     cwd: input.cwd,
-    env: antigravityEnvironment(
-      input.profile,
-      input.baseEnv ?? process.env,
-      input.auth ?? ANTIGRAVITY_PERSONAL_AUTH,
-    ),
+    env: {
+      ...antigravityEnvironment(
+        input.profile,
+        input.baseEnv ?? process.env,
+        input.auth ?? ANTIGRAVITY_PERSONAL_AUTH,
+      ),
+      GEMINI_HOME: geminiDirectory,
+    },
     extendEnv: false,
   };
 }
