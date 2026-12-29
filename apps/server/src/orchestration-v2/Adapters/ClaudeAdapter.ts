@@ -18035,7 +18035,12 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             const live = yield* Ref.get(queryContext);
             if (
               (yield* Ref.get(activeTurn)) !== null ||
-              (live !== null && !hasClaudeQueryEnded(live)) ||
+              // One opened for an agent's message has no suggestions, so the turn would replace it.
+              (live !== null &&
+                !hasClaudeQueryEnded(live) &&
+                (live.nativeThreadId !== nativeThreadId ||
+                  live.options.promptSuggestions === true ||
+                  !(yield* promptSuggestionsEnabled))) ||
               // A pinned head is a rewind; only its own turn may resume there.
               (yield* getNativeConversationHeadId(turnInput.providerThread)) !== undefined ||
               (yield* claudeTranscriptState(nativeThreadId)) !== "conversation"
