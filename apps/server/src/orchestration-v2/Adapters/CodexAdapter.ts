@@ -121,6 +121,8 @@ import { resolveSpawnCommand } from "@t3tools/shared/shell";
 import { mcpToolResultOutput } from "@t3tools/shared/toolOutput";
 import { terminalOutputPlainText } from "@t3tools/shared/terminalOutput";
 import { oauthCallbackUrl } from "@t3tools/shared/oauthCallback";
+import { isCleanStart } from "@t3tools/shared/cleanStart";
+import { materializeCodexCleanHome } from "../../provider/Drivers/CodexCleanHome.ts";
 import * as CodexClient from "effect-codex-app-server/client";
 import * as CodexErrors from "effect-codex-app-server/errors";
 import * as CodexSchema from "effect-codex-app-server/schema";
@@ -219,7 +221,7 @@ import {
   makeProviderRetryTurnItem,
   PROVIDER_RETRY_BUDGET_MS,
 } from "@t3tools/provider-core/server/failure";
-import { turnScopedSelectionTransition } from "@t3tools/provider-core/server/selectionTransition";
+import { cleanStartSelectionTransition } from "@t3tools/provider-core/server/selectionTransition";
 import {
   isProviderNativeImageAttachment,
   providerMessageTextWithAttachmentPaths,
@@ -2627,6 +2629,25 @@ export const createCodexAdapter = Effect.fn("CodexAdapter.createCodexAdapter")(f
   });
 }, Effect.provide(CodexSampleUsage.layer));
 
+const codexCleanStart = Effect.fn("CodexAdapter.cleanStart")(function* (input: {
+  readonly instanceId: ProviderInstanceId;
+  readonly stateDir: string;
+  readonly settings: CodexSettings;
+  readonly environment: NodeJS.ProcessEnv;
+}) {
+  const path = yield* Path.Path;
+  const homePath = input.settings.homePath || path.join(yield* HostProcess.HomeDirectory, ".codex");
+  const cleanHomePath = path.join(input.stateDir, "providers", "codex", input.instanceId, "clean");
+  yield* materializeCodexCleanHome({ homePath, cleanHomePath });
+  return {
+    settings: { ...input.settings, homePath: cleanHomePath },
+    environment: {
+      ...input.environment,
+      CODEX_SQLITE_HOME: input.environment.CODEX_SQLITE_HOME?.trim() || homePath,
+    },
+  };
+});
+
 export interface CodexAdapterOptions {
   readonly sampleUsage: CodexSampleUsage.CodexSampleUsage["Service"];
   readonly viewedIdlePolicy?: () => ProviderAdapter.ViewedIdlePolicy;
@@ -2662,6 +2683,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
   adapterOptions: CodexAdapterOptions,
 ) {
   const mcpSessions = yield* McpProviderSessions.McpProviderSessions;
+  const path = yield* Path.Path;
   const serverSettings = yield* ServerSettings.ServerSettingsService;
   // The elicitation handler shows T3 Code's own requests and passes on the person's answer to each.
   yield* mcpSessions.showsApprovalRequests(adapterOptions.instanceId);
@@ -2689,9 +2711,11 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
     getCapabilities: Effect.fn("CodexAdapter.getCapabilities")(function () {
       return Effect.succeed(CodexProviderCapabilities);
     }),
-    planSelectionTransition: Effect.fn("CodexAdapter.planSelectionTransition")(function () {
-      return Effect.succeed(turnScopedSelectionTransition());
-    }),
+    planSelectionTransition: Effect.fn("CodexAdapter.planSelectionTransition")(
+      function (transition) {
+        return Effect.succeed(cleanStartSelectionTransition(transition));
+      },
+    ),
     needsOwnTurn: Effect.fn("CodexAdapter.needsOwnTurn")(function ({ text, providerThreadId }) {
       const skillNames = skillNamesByCwd.get(threadCwds.get(providerThreadId) ?? "");
       return Effect.succeed(skillNames !== undefined && steerInvokesCodexSkill(text, skillNames));
@@ -2728,13 +2752,35 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                     }),
                 ),
               );
+        const cleanStart = isCleanStart(input.modelSelection);
+        const baseSettings = resolvedRuntime?.config ?? adapterOptions.settings;
+        const baseEnvironment = resolvedRuntime?.environment ?? adapterOptions.environment;
+        const { settings, environment } = cleanStart
+          ? yield* codexCleanStart({
+              instanceId: adapterOptions.instanceId,
+              stateDir: serverConfig.stateDir,
+              settings: baseSettings,
+              environment: baseEnvironment,
+            }).pipe(
+              Effect.provideService(FileSystem.FileSystem, fileSystem),
+              Effect.provideService(Path.Path, path),
+              Effect.mapError(
+                (cause) =>
+                  new ProviderAdapter.ProviderAdapterOpenSessionError({
+                    driver: CODEX_PROVIDER,
+                    providerSessionId: input.providerSessionId,
+                    cause,
+                  }),
+              ),
+            )
+          : { settings: baseSettings, environment: baseEnvironment };
         const client = yield* clientFactory.open({
           instanceId: adapterOptions.instanceId,
           threadId: input.threadId,
           providerSessionId: input.providerSessionId,
           runtimePolicy: input.runtimePolicy,
-          settings: resolvedRuntime?.config ?? adapterOptions.settings,
-          environment: resolvedRuntime?.environment ?? adapterOptions.environment,
+          settings,
+          environment,
         });
         const pluginSkillsReady = yield* makeCodexPluginSkillsReady(client);
         const backgroundCompactionEnabled = input.backgroundCompaction ?? Effect.succeed(false);
@@ -2947,7 +2993,15 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
           codexServers: CodexMcpServerNames,
         ) {
           if (threadId === null) return undefined;
-          const session = yield* mcpSessions.read(threadId);
+          const session = yield* mcpSessions
+            .read(threadId)
+            .pipe(
+              Effect.map((current) =>
+                cleanStart && current?.tools !== undefined
+                  ? { ...current, tools: { ...current.tools, servers: [] } }
+                  : current,
+              ),
+            );
           // Codex merges our entry into its own of that name, and one with both a command and a URL
           // fails the thread. Without its config, any name could clash.
           const clashes = (name: string) =>
@@ -10528,6 +10582,13 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
             const nativeThreadId = turnInput.providerThread.nativeThreadRef?.nativeId;
             return Effect.gen(function* () {
               yield* rejectIfRetired;
+              // One process serves one choice; never let the other one pass unnoticed.
+              if (isCleanStart(turnInput.modelSelection) !== cleanStart) {
+                return yield* new ProviderAdapter.ProviderAdapterProtocolError({
+                  driver: CODEX_PROVIDER,
+                  detail: "Codex could not change Clean start in this thread. Start a new thread.",
+                });
+              }
               const continuesRestartGoal =
                 nativeThreadId != null && (yield* continuesRestartLoad(turnInput, nativeThreadId));
               const projectedGoal = turnInput.providerThread.goal;

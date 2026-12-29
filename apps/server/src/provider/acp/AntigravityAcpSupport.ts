@@ -90,6 +90,8 @@ export interface AntigravityAcpRuntimeInput extends Omit<
   readonly authMethod?: AntigravityAuthMethod;
   /** Servers the profile's own config already loads; agy keeps a session copy as `<name>_<hash>`. */
   readonly profileMcpNames?: ReadonlyArray<string>;
+  /** Connect T3 Code's own MCP server only. */
+  readonly cleanStart?: boolean;
 }
 
 // `agy acp` 1.5.0 steers a running turn with the next prompt; the 1.4 harness queues it.
@@ -152,11 +154,13 @@ export const makeAntigravityAcpRuntime = Effect.fn("makeAntigravityAcpRuntime")(
   Scope.Scope
 > {
   const profileMcpNames = new Set(input.profileMcpNames);
+  const drops = (name: string) =>
+    profileMcpNames.has(name) || (input.cleanStart === true && name !== "t3-code");
   const withoutProfileMcp = <Options extends AcpSessionRuntime.AcpSessionActivationOptions>(
     options: Options,
   ): Options => {
     const filter = (servers: ReadonlyArray<EffectAcpSchema.McpServer> | undefined) =>
-      servers?.filter((server) => !("name" in server && profileMcpNames.has(String(server.name))));
+      servers?.filter((server) => !("name" in server && drops(String(server.name))));
     return {
       ...options,
       ...(options.mcpServers === undefined ? {} : { mcpServers: filter(options.mcpServers) }),
@@ -210,7 +214,7 @@ export const makeAntigravityAcpRuntime = Effect.fn("makeAntigravityAcpRuntime")(
   const runtime = yield* Effect.service(AcpSessionRuntime.AcpSessionRuntime).pipe(
     Effect.provide(context),
   );
-  if (profileMcpNames.size === 0) return runtime;
+  if (profileMcpNames.size === 0 && input.cleanStart !== true) return runtime;
   return {
     ...runtime,
     newSession: (options) => runtime.newSession(options && withoutProfileMcp(options)),

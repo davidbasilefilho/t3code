@@ -34,6 +34,7 @@
     "./projectMonogram": "./src/projectMonogram.ts",
     "./mobileSourceMaps": "./src/mobileSourceMaps.ts",
     "./model": "./src/model.ts",
+    "./cleanStart": "./src/cleanStart.ts",
     "./advertisedEndpoint": "./src/advertisedEndpoint.ts",
     "./agentAwareness": "./src/agentAwareness.ts",
     "./git": "./src/git.ts",
