@@ -5069,6 +5069,42 @@ describe("ClaudeAdapter skills, steering & model/selection updates", () => {
   );
 
   // regression: #63203 Claude Code reports T3's own move as "manually backgrounded by user"
+  it.effect("gives back a steer Claude has not read, and only that one", () =>
+    Effect.gen(function* () {
+      const asked: Array<string> = [];
+      const h = yield* makeClaudeHarness({
+        query: {
+          onCancelAsyncMessage: (uuid) =>
+            Effect.sync(() => {
+              asked.push(uuid);
+              return asked.length === 1;
+            }),
+        },
+      });
+      const turn = yield* h.startTurn("Review the change");
+      yield* h.claude.emitAndWait(
+        F.assistantText("Reviewing.", { userMessageUuids: [h.claude.promptUuid(0)] }),
+      );
+      const ids = ["unread", "taken", "read"].map((id) => MessageId.make(id));
+      for (const messageId of ids) yield* h.steerTurn(turn, messageId, { messageId });
+      const uuids = [1, 2, 3].map((index) => h.claude.promptUuid(index));
+      yield* h.claude.emitAndWait(F.assistantText("Noted.", { userMessageUuids: [uuids[2]!] }));
+      const providerTurnId = h.lastProviderTurn().id;
+      const outcomes = yield* Effect.forEach(ids, (messageId) =>
+        h.runtime.withdrawSteer!({ providerTurnId, messageId }),
+      );
+      // Claude took the second one off its queue first; the third was read before asking.
+      assert.deepEqual(outcomes, [true, false, false]);
+      assert.deepEqual(asked, uuids.slice(0, 2));
+      yield* h.claude.emitAndWait(F.assistantText("Done.", { userMessageUuids: [uuids[1]!] }));
+      assert.equal((yield* h.finishTurn()).status, "completed");
+      const statuses = Object.fromEntries(
+        h.harness.eventsOf("steer.updated").map((e) => [e.messageId, e.status]),
+      );
+      assert.deepEqual(statuses, { unread: "pending", taken: "completed", read: "completed" });
+    }).pipe(Effect.provide(layerAdapterTest)),
+  );
+
   it.effect("tells Claude that T3 can cause a move reported as backgrounded by the user", () =>
     Effect.gen(function* () {
       const moves: Array<string> = [];
