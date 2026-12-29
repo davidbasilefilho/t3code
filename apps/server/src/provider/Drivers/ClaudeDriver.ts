@@ -203,12 +203,12 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
       instanceId,
       driver: DRIVER_KIND,
       hasNeedsOwnTurn: true,
-      hasReadSteers: true,
       // A restart drops the state of stdio MCP servers, and can miss the prompt cache behind a
       // gateway. A running Claude follows external logins itself, so nothing invalidates it.
       viewedIdlePolicy: () => ({ timeoutMs: 8 * 60 * 1000, invalidated: Effect.never }),
       getCapabilities: () => Effect.succeed(ClaudeProviderCapabilities),
       planSelectionTransition: () => Effect.succeed(turnScopedSelectionTransition()),
+      hasReadSteers: true,
       loadModule: () => import("../../orchestration-v2/Adapters/ClaudeAdapter.ts"),
       create: ({ createClaudeAdapter }) =>
         createClaudeAdapter(
