@@ -844,8 +844,41 @@ it.effect.each([
     }).pipe(Effect.provide(SqliteClient.layer({ filename: ":memory:" }))),
 );
 
-it.effect("drains a small WAL after a reader releases frame zero without another write", () =>
+it.effect("leaves a short WAL in place at the age limit, so the next commit does not sync", () =>
   Effect.gen(function* () {
+    const { filename, other } = yield* makeTempDatabase;
+    other.exec("PRAGMA wal_checkpoint(TRUNCATE)");
+    yield* fakeCheckpointNotifications;
+    yield* Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const worker = checkpointWorkers.at(-1)!;
+      const checked = yield* Queue.unbounded<unknown>();
+      const onMessage = (message: unknown) => {
+        Queue.offerUnsafe(checked, message);
+      };
+      worker.on("message", onMessage);
+      try {
+        yield* sql`UPDATE counters SET value = 1`;
+        vi.advanceTimersByTime(50);
+        const untouched = { type: "checked", log: 1, checkpointed: 0 };
+        assert.deepEqual(yield* Queue.take(checked), untouched);
+        // Only the worker's age timer can produce this reply.
+        assert.deepEqual(yield* Queue.take(checked), untouched);
+      } finally {
+        worker.off("message", onMessage);
+      }
+    }).pipe(Effect.provide(SqliteClient.layer({ filename, writerWorker: true })));
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.effect("drains a long WAL after a reader releases frame zero without another write", () =>
+  Effect.gen(function* () {
+    checkpointWorkerOverrides.frames = 1;
+    yield* Effect.addFinalizer(() =>
+      Effect.sync(() => {
+        checkpointWorkerOverrides.frames = undefined;
+      }),
+    );
     const { filename, other } = yield* makeTempDatabase;
     other.exec("PRAGMA wal_checkpoint(TRUNCATE); BEGIN; SELECT * FROM counters");
     yield* fakeCheckpointNotifications;
