@@ -57,6 +57,7 @@ import { toastManager } from "../ui/toast";
 import { AgentElapsed } from "./AgentElapsed";
 import { BackgroundThreadContext } from "./backgroundThread";
 import { ThreadRelationshipIcon, threadRelationshipStatusLabel } from "./ThreadRelationshipIcon";
+import { SubagentProjectLabel } from "./SubagentProjectLabel";
 import { closeThreadFindIn } from "./threadFindStore";
 import {
   projectionToTimingSource,
@@ -429,6 +430,7 @@ export default function SideThreadPane(props: {
           }
           trailing={
             <>
+              <SubagentProjectLabel parentRef={ownerParentRef} childRef={threadRef} />
               {subagentStatus !== null ? (
                 <span className="flex shrink-0 items-center gap-1 text-2xs tabular-nums text-muted-foreground">
                   <span
