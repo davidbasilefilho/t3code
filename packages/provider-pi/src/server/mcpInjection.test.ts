@@ -20,6 +20,7 @@ import {
   materializePiT3McpExtension,
   resolvePiLaunchArgs,
 } from "./mcpInjection.ts";
+import { piCleanStart } from "./cleanStart.ts";
 import { PI_T3_MCP_EXTENSION_SOURCE } from "./mcpExtensionSource.ts";
 const threadId = ThreadId.make("thread-pi-t3-mcp");
 
@@ -156,6 +157,45 @@ describe("pi T3 MCP injection", () => {
     assert.deepInclude(resolvePiLaunchArgs("prompt pi immediately"), { ok: false });
     assert.deepInclude(resolvePiLaunchArgs("--plan @instructions.md"), { ok: false });
   });
+});
+
+describe("piCleanStart", () => {
+  it.effect("shares only the sign-in, models, trust and sessions of the user's folder", () =>
+    Effect.gen(function* () {
+      const fs = yield* NodeFS.FileSystem;
+      const path = yield* NodePath.Path;
+      const root = yield* fs.makeTempDirectoryScoped();
+      const home = path.join(root, "agent");
+      const cleanDir = path.join(root, "clean");
+      yield* fs.makeDirectory(path.join(home, "skills"), { recursive: true });
+      yield* fs.writeFileString(path.join(home, "auth.json"), "old");
+      yield* fs.writeFileString(path.join(home, "AGENTS.md"), "personal rule");
+      const launch = resolvePiLaunchArgs("--agent-dir ../agent --skill mine --thinking low");
+      assert.isTrue(launch.ok);
+      const start = piCleanStart({
+        cleanDir,
+        cwd: cleanDir,
+        launchArgs: launch.ok ? launch.args : [],
+        environment: {},
+      });
+      yield* start;
+      // A second session finds the folder ready.
+      const { launchArgs, environment } = yield* start;
+      assert.deepEqual(launchArgs, ["--thinking", "low"]);
+      assert.equal(environment.PI_CODING_AGENT_DIR, cleanDir);
+      expect((yield* fs.readDirectory(cleanDir)).toSorted()).toEqual([
+        "auth.json",
+        "models-store.json",
+        "models.json",
+        "sessions",
+        "settings.json",
+        "trust.json",
+      ]);
+      // Pi renews its sign-in in place, which must reach the user's file.
+      yield* fs.writeFileString(path.join(cleanDir, "auth.json"), "renewed");
+      assert.equal(yield* fs.readFileString(path.join(home, "auth.json")), "renewed");
+    }).pipe(Effect.provide(NodeServices.layer)),
+  );
 });
 
 describe("materializePiT3McpExtension", () => {
