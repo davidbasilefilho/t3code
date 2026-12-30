@@ -122,7 +122,7 @@ it("clears the sent prompt when an empty citation comment sends it", async () =>
   );
   const comment = page.getByLabelText("Comment on selected text");
   await expect.element(comment).toHaveFocus();
-  await userEvent.keyboard("{Control>}{Enter}{/Control}");
+  await userEvent.keyboard("{Enter}");
 
   await expect.element(comment).not.toBeInTheDocument();
   await expect.element(page.getByTestId("composer-editor")).toHaveFocus();
@@ -149,7 +149,7 @@ it("keeps the following word whole when typing after a citation saved mid-text",
   );
   const comment = page.getByLabelText("Comment on selected text");
   await expect.element(comment).toHaveFocus();
-  await userEvent.keyboard("note{Enter}");
+  await userEvent.keyboard("note{Control>}{Enter}{/Control}");
   await expect.element(comment).not.toBeInTheDocument();
   await expect.element(page.getByTestId("composer-editor")).toHaveFocus();
   await userEvent.keyboard("x");

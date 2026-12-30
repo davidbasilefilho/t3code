@@ -3493,7 +3493,7 @@
   "df82478034ae69c6": "编辑引用批注",
   "5eeb203080dd342c": "为引用添加批注",
   "8203f2f0724e25c3": "为选中的文字添加批注",
-  "392f151cfaf9c7cc": "按 Enter 保存批注；按 Command/Ctrl+Enter 保存并发送；按 Shift+Enter 换行。",
+  "bcb625846328d25a": "按 Command/Ctrl+Enter 保存批注；按 Enter 保存并发送；按 Shift+Enter 换行。",
   "719979312f837062": "添加批注（可选）…",
   "5faaba2f94d48413": "请缩短批注",
   "49e356fb6a8bc6f1": ["保存到输入框 (", ["shortcut"], ")"],
