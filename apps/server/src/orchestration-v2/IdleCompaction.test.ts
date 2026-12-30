@@ -370,7 +370,8 @@ function makeIdleCompactionRuntime(input: {
 describe("idleCompactionWindow", () => {
   it("skips small contexts, unknown expiry, switched threads or models, compactions, and side chats", () => {
     const cache = { cacheExpiresInMs: 60 * MINUTE_MS };
-    expect(idleCompactionWindow(records({ ...cache, usedTokens: 199_999 }), NOW_MS)).toBeNull();
+    expect(idleCompactionWindow(records({ ...cache, usedTokens: 100_000 }), NOW_MS)).not.toBeNull();
+    expect(idleCompactionWindow(records({ ...cache, usedTokens: 99_999 }), NOW_MS)).toBeNull();
     expect(idleCompactionWindow(records(), NOW_MS)).toBeNull();
     const codex = records(cache);
     codex.providerThreads = [

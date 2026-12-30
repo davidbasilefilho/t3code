@@ -17,8 +17,10 @@ import { runOutcome } from "./RestartBackgroundNote.ts";
 
 // Claude Code's idleCompaction defaults to 200K and won't go below 100K. Below
 // that a cold re-read is cheap, so compacting mostly loses context for little
-// saving.
+// saving. While the cache is warm the compaction itself reads at a tenth of the
+// price, so it already pays from the lower one.
 const MIN_CONTEXT_TOKENS = COMPACTION_SUGGESTION_MIN_TOKENS;
+const MIN_WARM_CONTEXT_TOKENS = 100_000;
 // Start this long before the cache expires: enough for the session to resume
 // and send the compaction while the cache is still warm.
 const LEAD_MS = 2 * 60_000;
@@ -151,7 +153,7 @@ export function idleCompactionWindow(
   )
     return null;
   const usage = latestTokenUsage(providerTurns, providerThread.id);
-  if ((usage?.usedTokens ?? 0) < MIN_CONTEXT_TOKENS) return null;
+  if ((usage?.usedTokens ?? 0) < MIN_WARM_CONTEXT_TOKENS) return null;
   const endMs = promptCacheEndMs(usage);
   if (endMs === null || nowMs >= endMs) return null;
   return {

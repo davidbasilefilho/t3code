@@ -8175,7 +8175,7 @@
   "a11d4aaba4b92904": "Argumentos adicionales para codex app-server.",
   "fd8cd77752d4afdb": "Argumentos adicionales para claude.",
   "132f8e552eb8d55f": "De 100 000 a 1 000 000 tokens.",
-  "ac60d03ec5c82a45": "Para hilos inactivos de más de 200 000 tokens.",
+  "9796c931b061e495": "Para hilos inactivos de más de 100 000 tokens (200 000+: Cuando vuelvas).",
   "2467f0a5748bffe2": "La clave de API y Agent Platform cobran por uso.",
   "ff96bb4d949b8f78": "Clave de Gemini o clave exprés de Vertex AI.",
   "945b72d3ecaa2705": "El ID del proyecto, no su nombre.",

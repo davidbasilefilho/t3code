@@ -848,7 +848,7 @@ const makeIdleCompactionSetting = () =>
     Schema.withDecodingDefault(Effect.succeed("default" as const)),
     Schema.annotateKey({
       title: "Compact idle threads",
-      description: "For idle threads over 200,000 tokens.",
+      description: "For idle threads over 100,000 tokens (200,000+: “When you return”).",
       providerSettingsForm: {
         control: "select",
         options: INSTANCE_IDLE_COMPACTION_MODES,
