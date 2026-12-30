@@ -89,7 +89,7 @@ it("advertises target.options and modelSelection.options as an object map, not a
   ]);
   expect(delegate).toEqual({
     description:
-      "Ids vary by provider; see `orchestrator_capabilities`. Given values override inherited. [] or {} clears. `cleanStart: true`, where offered, leaves out the user's own rules, skills, plugins, hooks and MCP servers: for work they must not influence. Outside Claude the project's own rules still load; use a project with none to avoid them.",
+      "Ids vary by provider; see `orchestrator_capabilities`. Given values override inherited. [] or {} clears. `cleanStart: true`, where offered, leaves out the user's own rules, skills, plugins, hooks and MCP servers: for work they must not influence. Outside Claude the project's rules still load.",
     ...optionObjectMap,
   });
   expect(delegate).not.toHaveProperty("anyOf");
