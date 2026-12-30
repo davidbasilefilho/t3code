@@ -3170,7 +3170,10 @@ const isCallSkippedForSteer = (
   Array.from(context.callsSkippedForSteer.values()).some((ids) => ids.includes(toolUseId));
 
 const CLAUDE_CALL_SKIPPED_FOR_STEER =
-  "Not run, and not refused: T3 Code moved an earlier call of this batch to the background to deliver a new message from the user. That call may still be running. Read the message, then make this call again if it is still needed.";
+  "This call has not run yet. It did not fail and nobody refused it: the user sent you a message, and T3 Code put the message first. Read the message, then make this call again if you still need it. The call before it may still be running in the background; you get its result when it ends.";
+
+const CLAUDE_CALL_MOVED_FOR_STEER =
+  "T3 Code moved this call to the background by itself, because a message for you arrived while it ran. The user did not ask for the move. The call was not stopped; you get its result when it ends. Read the message now, and do not start the call again.";
 
 // Claude 5.1+ returns text written before a tool call as a progress update, which the API
 // returns only as a summary.
@@ -3225,6 +3228,7 @@ export function makeClaudeQueryOptions(input: {
   readonly onElicitation?: ClaudeQueryOptions["onElicitation"];
   readonly onStop?: HookCallback;
   readonly beforeTool?: HookCallbackMatcher;
+  readonly afterMovableTool?: HookCallback;
   readonly supportedDialogKinds?: ClaudeQueryOptions["supportedDialogKinds"];
   readonly allowDangerouslySkipPermissions?: boolean;
   readonly appendSystemPromptFileText?: string;
@@ -3408,7 +3412,8 @@ export function makeClaudeQueryOptions(input: {
     ...(deviceInstructions ||
     browserInstructions ||
     input.onStop !== undefined ||
-    input.beforeTool !== undefined
+    input.beforeTool !== undefined ||
+    input.afterMovableTool !== undefined
       ? {
           hooks: {
             ...(deviceInstructions || browserInstructions
@@ -3431,6 +3436,14 @@ export function makeClaudeQueryOptions(input: {
               : {}),
             ...(input.onStop === undefined ? {} : { Stop: [{ hooks: [input.onStop] }] }),
             ...(input.beforeTool === undefined ? {} : { PreToolUse: [input.beforeTool] }),
+            // Last: a process kept through a restart calls hooks by their position in this list.
+            ...(input.afterMovableTool === undefined
+              ? {}
+              : {
+                  PostToolUse: [
+                    { matcher: "Bash|PowerShell|Task|Agent", hooks: [input.afterMovableTool] },
+                  ],
+                }),
           },
         }
       : {}),
@@ -17300,6 +17313,28 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
                     },
                   }
                 : beforeTool(hookInput, toolUseId, options);
+          // Claude Code words T3's own move as the user's.
+          const explainMove: HookCallback = async (hookInput, toolUseId) => {
+            if (
+              hookInput.hook_event_name !== "PostToolUse" ||
+              toolUseId === undefined ||
+              Ref.getUnsafe(activeTurn)?.movedForSteer.has(toolUseId) !== true
+            ) {
+              return {};
+            }
+            const { tool_response: response } = hookInput;
+            if (!Predicate.isObject(response)) return {};
+            const { backgroundedByUser, ...output } = response as Record<string, unknown>;
+            // The call can also end by itself while T3 asks for the move.
+            if (backgroundedByUser !== true && output.status !== "async_launched") return {};
+            return {
+              hookSpecificOutput: {
+                hookEventName: "PostToolUse",
+                additionalContext: CLAUDE_CALL_MOVED_FOR_STEER,
+                ...(backgroundedByUser === true ? { updatedToolOutput: output } : {}),
+              },
+            };
+          };
           // Claude Code defers its goal Stop hook only for its own background tasks, so a goal
           // re-prompts in a loop while T3 work that will wake this thread is still running.
           const onStop: HookCallback = (hookInput) =>
@@ -17664,6 +17699,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               ...toolCalls.beforeTool,
               hooks: toolCalls.beforeTool.hooks.map(skipForSteer),
             },
+            afterMovableTool: explainMove,
             supportedDialogKinds: ["resume_return"],
             ...(appendSystemPromptFileText === undefined ? {} : { appendSystemPromptFileText }),
             ...(toolSearchOverride === undefined ? {} : { toolSearchOverride }),
