@@ -5615,6 +5615,33 @@ describe("ClaudeAdapter skills, steering & model/selection updates", () => {
       assert.equal(yield* decision("toolu-batch-check"), "deny");
       assert.equal(yield* decision("toolu-batch-read"), "deny");
       assert.isUndefined(yield* decision("toolu-next-batch"));
+
+      const afterTool = (id: string, response: Record<string, unknown>) =>
+        Effect.promise(() =>
+          h.claude.latestOptions()!.hooks!.PostToolUse![0]!.hooks[0]!(
+            {
+              hook_event_name: "PostToolUse",
+              session_id: NATIVE_SESSION,
+              transcript_path: "",
+              cwd: "/",
+              tool_name: "Bash",
+              tool_input: {},
+              tool_response: response,
+              tool_use_id: id,
+            },
+            id,
+            { signal: AbortSignal.any([]) },
+          ),
+        );
+      // Claude Code words T3's move as the user's, and only this flag makes it do so.
+      const moved = { stdout: "", backgroundTaskId: "job-1" };
+      const explained = yield* afterTool("toolu-batch-write", {
+        ...moved,
+        backgroundedByUser: true,
+      });
+      assert.deepNestedInclude(explained, { "hookSpecificOutput.updatedToolOutput": moved });
+      // A call that ended by itself was not moved.
+      assert.deepEqual(yield* afterTool("toolu-batch-write", { stdout: "done" }), {});
     }).pipe(Effect.provide(layerAdapterTest)),
   );
 
