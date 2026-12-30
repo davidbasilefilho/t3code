@@ -1068,7 +1068,7 @@ export const ThreadRelationshipsPanel = memo(function ThreadRelationshipsPanel(p
           </span>
         </span>
         {isSubagent && project !== undefined && project.id !== currentThread?.projectId ? (
-          <ProjectLabel title={project.title} />
+          <ProjectLabel project={project} />
         ) : null}
         {agent ? null : (
           <ArrowRightIcon className="size-3 shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100" />
