@@ -143,9 +143,11 @@ export function AssistantCitationCommentEditor({
   }));
   const commentTooLong = comment.length > ASSISTANT_CITATION_MAX_COMMENT_LENGTH;
   const submitDisabled = speech.preparing || (commentTooLong && !speech.blocksSubmission);
-  const saveShortcut = "↵";
-  const sendShortcut = isMacPlatform(navigator.platform) ? "⌘↵" : "Ctrl+↵";
   const canSend = onSubmitAndSend !== undefined && !commentTooLong;
+  // Enter sends as it does in the composer, so a hasty one does not leave the message behind.
+  const modifiedEnter = isMacPlatform(navigator.platform) ? "⌘↵" : "Ctrl+↵";
+  const saveShortcut = canSend ? modifiedEnter : "↵";
+  const sendShortcut = "↵";
   const submit = () => {
     speech.submitAfterDictation((text) => {
       if (mountedRef.current && text.length <= ASSISTANT_CITATION_MAX_COMMENT_LENGTH) {
@@ -183,7 +185,7 @@ export function AssistantCitationCommentEditor({
           ref={textareaRef}
           readOnly={speech.freezesEditor}
           aria-label={gt`Comment on selected text`}
-          aria-description={gt`Enter to save the citation comment; Command/Ctrl+Enter to save and send; Shift+Enter for a new line.`}
+          aria-description={gt`Enter to save and send; Command/Ctrl+Enter to save the citation comment; Shift+Enter for a new line.`}
           aria-invalid={commentTooLong || undefined}
           placeholder={gt`Add an optional comment...`}
           rows={2}
@@ -211,9 +213,9 @@ export function AssistantCitationCommentEditor({
               event.preventDefault();
               if (event.repeat) return;
               if (event.metaKey || event.ctrlKey) {
-                submitAndSend();
-              } else {
                 submit();
+              } else {
+                submitAndSend();
               }
             }
           }}
@@ -271,6 +273,7 @@ export function AssistantCitationCommentEditor({
               side="bottom"
               render={
                 <Button
+                  variant={canSend ? "outline" : "default"}
                   size="xs"
                   disabled={submitDisabled}
                   onPointerDown={(event) => event.preventDefault()}
@@ -285,10 +288,7 @@ export function AssistantCitationCommentEditor({
                 <>
                   {gt({ context: "verb, saves the comment" })`Save`}
                   {canSend ? (
-                    <span
-                      aria-hidden="true"
-                      className="hidden text-primary-foreground/70 sm:inline"
-                    >
+                    <span aria-hidden="true" className="hidden text-muted-foreground sm:inline">
                       {saveShortcut}
                     </span>
                   ) : null}
@@ -301,7 +301,6 @@ export function AssistantCitationCommentEditor({
                 side="bottom"
                 render={
                   <Button
-                    variant="outline"
                     size="xs"
                     disabled={submitDisabled}
                     onPointerDown={(event) => event.preventDefault()}
@@ -310,7 +309,7 @@ export function AssistantCitationCommentEditor({
                 }
               >
                 {gt({ context: "verb, saves the citation comment and sends the message" })`Send`}
-                <span aria-hidden="true" className="hidden text-muted-foreground sm:inline">
+                <span aria-hidden="true" className="hidden text-primary-foreground/70 sm:inline">
                   {sendShortcut}
                 </span>
               </SharedTooltipTrigger>

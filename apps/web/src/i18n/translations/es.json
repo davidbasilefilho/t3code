@@ -4385,7 +4385,7 @@
   "df82478034ae69c6": "Editar comentario de la cita",
   "5eeb203080dd342c": "Añadir comentario a la cita",
   "8203f2f0724e25c3": "Comentar el texto seleccionado",
-  "392f151cfaf9c7cc": "Enter para guardar el comentario de la cita; Command/Ctrl+Enter para guardar y enviar; Shift+Enter para una línea nueva.",
+  "bcb625846328d25a": "Command/Ctrl+Enter para guardar el comentario de la cita; Enter para guardar y enviar; Shift+Enter para una línea nueva.",
   "719979312f837062": "Añade un comentario opcional...",
   "5faaba2f94d48413": "Acortar comentario",
   "49e356fb6a8bc6f1": ["Guardar en el editor (", ["shortcut"], ")"],

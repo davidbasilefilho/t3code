@@ -3694,7 +3694,7 @@
   "df82478034ae69c6": "인용 댓글 편집",
   "5eeb203080dd342c": "인용에 댓글 추가",
   "8203f2f0724e25c3": "선택한 텍스트에 댓글 달기",
-  "392f151cfaf9c7cc": "Enter로 인용 댓글 저장, Command/Ctrl+Enter로 저장 후 보내기, Shift+Enter로 줄 바꿈.",
+  "bcb625846328d25a": "Command/Ctrl+Enter로 인용 댓글 저장, Enter로 저장 후 보내기, Shift+Enter로 줄 바꿈.",
   "719979312f837062": "선택 사항으로 댓글 추가...",
   "5faaba2f94d48413": "댓글 줄이기",
   "49e356fb6a8bc6f1": ["입력창에 저장 (", ["shortcut"], ")"],
