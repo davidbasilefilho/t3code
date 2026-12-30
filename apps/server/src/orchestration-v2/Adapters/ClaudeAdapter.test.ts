@@ -28,7 +28,6 @@ import {
   CheckpointId,
   EnvironmentId,
   MessageId,
-  ProjectId,
   NodeId,
   ProjectId,
   ProviderSessionId,
