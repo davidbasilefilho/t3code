@@ -137,7 +137,7 @@ export const OrchestratorMcpTarget = Schema.Struct({
   options: Schema.optional(
     OrchestratorMcpTargetOptions.annotate({
       description:
-        "Ids vary by provider; see `orchestrator_capabilities`. Given values override inherited. [] or {} clears. `cleanStart: true`, where offered, leaves out the user's own rules, skills, plugins, hooks and MCP servers: for work they must not influence.",
+        "Ids vary by provider; see `orchestrator_capabilities`. Given values override inherited. [] or {} clears. `cleanStart: true`, where offered, leaves out the user's own rules, skills, plugins, hooks and MCP servers: for work they must not influence. Outside Claude the project's own rules still load; use a project with none to avoid them.",
     }),
   ),
   environmentId: Schema.optional(
