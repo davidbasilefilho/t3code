@@ -2748,7 +2748,7 @@
   "9387a8ef7971f6fa": ["Startad av ", ["title"]],
   "0e6e50ef4a7327bf": "Steg i arbetsflödeskörningen",
   "dbd3febb5f3e109a": "Öppna körning",
-  "2107a172bdd5fa32": "Press Esc again to stop",
+  "2107a172bdd5fa32": "Tryck på Esc igen för att stoppa",
   "687716a9a272fdbc": ["Kunde inte ladda ned ", ["name"]],
   "42c2b330d1501e1d": "Bilagan är inte tillgänglig.",
   "e4213495c52a2956": "Det gick inte att avbryta den aktuella omgången.",
@@ -13013,6 +13013,5 @@
   "b6a3887f9f88accc": ["Blandat · ansluten på ", ["count"], " av ", ["total"]],
   "48f84d1e9a268072": ["Blandat · inloggad på ", ["count"], " av ", ["total"]],
   "e093287cf174e3bb": "Ingen behörighet att ändra",
-  "2b2a670d42a82cb0": "Avstängd",
-  "2107a172bdd5fa32": "Tryck på Esc igen för att stoppa"
+  "2b2a670d42a82cb0": "Avstängd"
 }

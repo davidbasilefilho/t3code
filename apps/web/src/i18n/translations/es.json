@@ -2972,7 +2972,7 @@
   "9387a8ef7971f6fa": ["Iniciado por ", ["title"]],
   "0e6e50ef4a7327bf": "Paso de la ejecución del flujo de trabajo",
   "dbd3febb5f3e109a": "Abrir ejecución",
-  "2107a172bdd5fa32": "Press Esc again to stop",
+  "2107a172bdd5fa32": "Pulsa Esc otra vez para detener",
   "687716a9a272fdbc": ["No se pudo descargar ", ["name"]],
   "42c2b330d1501e1d": "El adjunto no está disponible.",
   "e4213495c52a2956": "No se pudo interrumpir el turno actual.",
@@ -13273,6 +13273,5 @@
   "b6a3887f9f88accc": ["Mixto · conectado en ", ["count"], " de ", ["total"]],
   "48f84d1e9a268072": ["Mixto · sesión iniciada en ", ["count"], " de ", ["total"]],
   "e093287cf174e3bb": "Sin permiso para cambiarlo",
-  "2b2a670d42a82cb0": "Desactivado",
-  "2107a172bdd5fa32": "Pulsa Esc otra vez para detener"
+  "2b2a670d42a82cb0": "Desactivado"
 }

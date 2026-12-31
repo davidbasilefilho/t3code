@@ -2998,7 +2998,7 @@
   "9387a8ef7971f6fa": ["Démarré par ", ["title"]],
   "0e6e50ef4a7327bf": "Étape de l’exécution du workflow",
   "dbd3febb5f3e109a": "Ouvrir l’exécution",
-  "2107a172bdd5fa32": "Press Esc again to stop",
+  "2107a172bdd5fa32": "Appuyez à nouveau sur Échap pour arrêter",
   "687716a9a272fdbc": ["Impossible de télécharger ", ["name"]],
   "42c2b330d1501e1d": "La pièce jointe est indisponible.",
   "e4213495c52a2956": "Échec de l’interruption du tour en cours.",
@@ -13326,6 +13326,5 @@
   "b6a3887f9f88accc": ["Mixte · connecté sur ", ["count"], " sur ", ["total"]],
   "48f84d1e9a268072": ["Mixte · connecté sur ", ["count"], " sur ", ["total"]],
   "e093287cf174e3bb": "Pas d'autorisation de le modifier",
-  "2b2a670d42a82cb0": "Désactivé",
-  "2107a172bdd5fa32": "Appuyez à nouveau sur Échap pour arrêter"
+  "2b2a670d42a82cb0": "Désactivé"
 }
