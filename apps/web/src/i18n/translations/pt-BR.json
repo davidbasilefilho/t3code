@@ -4944,6 +4944,8 @@
   "5582011065039481": "Agente",
   "d506b798402041ab": "Enviar agora",
   "0a390286be34ef82": "Salvando",
+  "7f5950dee02df3b8": "Starts a new session",
+  "dff7c085e20f8163": "Starts a new session after this turn",
   "aa48b4d278b7fae5": "Editando no editor de mensagens",
   "49414ffb9aed57ab": "Remover da fila",
   "de5c52c3f47ff209": "Enviado pelo T3 Code",
@@ -13226,5 +13228,7 @@
   "b6a3887f9f88accc": ["Misto · conectado em ", ["count"], " de ", ["total"]],
   "48f84d1e9a268072": ["Misto · conectado em ", ["count"], " de ", ["total"]],
   "e093287cf174e3bb": "Sem permissão para alterar",
-  "2b2a670d42a82cb0": "Desativado"
+  "2b2a670d42a82cb0": "Desativado",
+  "7f5950dee02df3b8": "Começa uma nova sessão",
+  "dff7c085e20f8163": "Começa uma nova sessão depois deste turno"
 }

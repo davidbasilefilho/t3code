@@ -5527,6 +5527,8 @@
   "5582011065039481": "Agent",
   "d506b798402041ab": "Wyślij teraz",
   "0a390286be34ef82": "Zapisywanie",
+  "7f5950dee02df3b8": "Starts a new session",
+  "dff7c085e20f8163": "Starts a new session after this turn",
   "aa48b4d278b7fae5": "Edytowanie w kompozytorze",
   "49414ffb9aed57ab": "Usuń z kolejki",
   "de5c52c3f47ff209": "Wysłane przez T3 Code",
@@ -14139,5 +14141,7 @@
   "b6a3887f9f88accc": ["Różnie · połączono na ", ["count"], " z ", ["total"]],
   "48f84d1e9a268072": ["Różnie · zalogowano na ", ["count"], " z ", ["total"]],
   "e093287cf174e3bb": "Brak uprawnień do zmiany",
-  "2b2a670d42a82cb0": "Wyłączone"
+  "2b2a670d42a82cb0": "Wyłączone",
+  "7f5950dee02df3b8": "Rozpoczyna nową sesję",
+  "dff7c085e20f8163": "Po tej turze rozpoczyna nową sesję"
 }
