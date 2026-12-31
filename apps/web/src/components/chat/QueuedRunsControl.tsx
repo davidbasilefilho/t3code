@@ -164,6 +164,7 @@ export function QueuedRunsControl({
       runId: run.id,
       messageId: run.userMessageId,
       startsOwnTurn: queued[serverIndex]!.startsOwnTurn,
+      freshContext: run.freshContext === true,
       stopBlocksPromotion: queued[serverIndex]!.stopBlocksPromotion,
       serverIndex,
       text,
@@ -186,6 +187,7 @@ export function QueuedRunsControl({
       runId: null,
       messageId: null,
       startsOwnTurn: false,
+      freshContext: false,
       stopBlocksPromotion: false,
       serverIndex: null,
       text: message.text,
@@ -420,6 +422,16 @@ export function QueuedRunsControl({
                   <span className="flex items-center gap-1 px-1">
                     <Clock3Icon aria-hidden className="size-3" />
                     <T>Saving</T>
+                  </span>
+                ) : null}
+                {item.freshContext && !isEditing ? (
+                  <span className="flex items-center gap-1 px-1">
+                    <Clock3Icon aria-hidden className="size-3" />
+                    {activeRun === null ? (
+                      <T>Starts a new session</T>
+                    ) : (
+                      <T>Starts a new session after this turn</T>
+                    )}
                   </span>
                 ) : null}
                 {isEditing ? (
