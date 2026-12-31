@@ -1,0 +1,57 @@
+#!/usr/bin/env python3
+"""Merges the translation catalogs by entry: merge-translations <base> <ours> <theirs>, a git merge driver.
+
+New entries of both sides land beside each other, which git takes for a clash. Only one entry that both sides changed in
+different ways is one.
+"""
+import re
+import sys
+
+START = re.compile(r'^  ("(?:[^"\\]|\\.)*"): ')
+
+
+def read(path):
+    """The text of each entry by its key. An entry may take several lines."""
+    lines = open(path, encoding="utf-8").read().splitlines()
+    if lines[:1] != ["{"] or lines[-1:] != ["}"]:
+        sys.exit(1)
+    entries = {}
+    key = None
+    for line in lines[1:-1]:
+        match = START.match(line)
+        if match:
+            key = match[1]
+            if key in entries:
+                sys.exit(1)
+            entries[key] = line[match.end() :]
+        elif key is None:
+            sys.exit(1)
+        else:
+            entries[key] += "\n" + line
+    return {key: text.removesuffix(",") for key, text in entries.items()}
+
+
+base, ours, theirs = (read(path) for path in sys.argv[1:4])
+order = list(ours)
+merged = dict(ours)
+before = None
+for key in theirs:
+    if key not in ours and theirs[key] != base.get(key):
+        if key in base:
+            sys.exit(1)
+        order.insert(order.index(before) + 1 if before in merged else 0, key)
+        merged[key] = theirs[key]
+    elif key in ours and theirs[key] != base.get(key) and theirs[key] != ours[key]:
+        if ours[key] != base.get(key):
+            sys.exit(1)
+        merged[key] = theirs[key]
+    if key in merged:
+        before = key
+for key in base:
+    if key not in theirs and key in ours:
+        if ours[key] != base[key]:
+            sys.exit(1)
+        del merged[key]
+body = ",\n".join(f"  {key}: {merged[key]}" for key in order if key in merged)
+with open(sys.argv[2], "w", encoding="utf-8") as out:
+    out.write("{\n" + body + ("\n" if body else "") + "}\n")

@@ -52,6 +52,15 @@ commit_step() {
     git -C "$repo" -c commit.gpgsign=false commit-tree "$tree" -p "$parent" -m "$subject" -m "From $branch"
 }
 
+# Catalogs of translations merge by entry, here and in any work tree where a patch is fitted by hand.
+merge_by_entry() {
+  local attributes line='**/i18n/translations/*.json merge=translations'
+  g config merge.translations.driver "'$tool/merge-translations' %O %A %B"
+  attributes=$(g rev-parse --path-format=absolute --git-path info/attributes)
+  mkdir -p "$(dirname "$attributes")"
+  grep -qxF -- "$line" "$attributes" 2>/dev/null || echo "$line" >>"$attributes"
+}
+
 # prune <commit>: prints the commit's tree without the company's files.
 prune() {
   local index=$home/prune.index
@@ -207,6 +216,7 @@ sync() {
     g fetch -q . refs/remotes/upstream/main:refs/heads/main
   fi
   read_my_merged || return
+  merge_by_entry
   compose nightly
 
   while read -r branch; do
