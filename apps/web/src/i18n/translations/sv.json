@@ -4744,8 +4744,8 @@
   "5582011065039481": "Agent",
   "d506b798402041ab": "Skicka nu",
   "0a390286be34ef82": "Sparar",
-  "7f5950dee02df3b8": "Starts a new session",
-  "dff7c085e20f8163": "Starts a new session after this turn",
+  "7f5950dee02df3b8": "Startar en ny session",
+  "dff7c085e20f8163": "Startar en ny session efter den här turen",
   "aa48b4d278b7fae5": "Redigeras i inmatningsfältet",
   "49414ffb9aed57ab": "Ta bort från kön",
   "de5c52c3f47ff209": "Skickat av T3 Code",
@@ -13014,7 +13014,5 @@
   "b6a3887f9f88accc": ["Blandat · ansluten på ", ["count"], " av ", ["total"]],
   "48f84d1e9a268072": ["Blandat · inloggad på ", ["count"], " av ", ["total"]],
   "e093287cf174e3bb": "Ingen behörighet att ändra",
-  "2b2a670d42a82cb0": "Avstängd",
-  "7f5950dee02df3b8": "Startar en ny session",
-  "dff7c085e20f8163": "Startar en ny session efter den här turen"
+  "2b2a670d42a82cb0": "Avstängd"
 }
