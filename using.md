@@ -34,6 +34,10 @@ Patches 52, 54 and 88.
 
 T3 Code stops Claude after a few minutes without work and starts it again as soon as you write in the thread. When you steer, running commands and subagents move to the background, and the commands lined up after them wait until Claude has read your message.
 
+## Stop with Escape
+
+Patch 90. The first Escape only says that a second one stops the run. Press it again within two seconds. The Stop button and any other shortcut you set for **Thread: Stop** stop at once.
+
 ## Edit a steer
 
 Patch 84. On web and desktop, use the pencil on a message still marked **waiting to be read** to take it back into the composer. Saving steers again. It is never sent while you edit.
