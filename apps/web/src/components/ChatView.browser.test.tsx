@@ -830,6 +830,13 @@ it("Escape in the empty composer dismisses usage limits before stopping the turn
     dispatchedCommands().some(({ type }) => /^(thread\.stop|run\.interrupt)$/.test(type)),
   ).toBe(false);
 
+  // One Escape alone only says what a second one does.
+  await userEvent.keyboard("{Escape}");
+  await expect.element(page.getByText("Press Esc again to stop")).toBeVisible();
+  expect(
+    dispatchedCommands().some(({ type }) => /^(thread\.stop|run\.interrupt)$/.test(type)),
+  ).toBe(false);
+
   await userEvent.keyboard("{Escape}");
 
   await vi.waitFor(() =>
