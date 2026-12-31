@@ -7,6 +7,7 @@ import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell
 import { msg, useGT, useMessages, plural, part as gtPart } from "gt-react";
 import { resolveThreadOrigin } from "@t3tools/client-runtime/thread-origin";
 import { useThreadTitle } from "../state/threadTitles";
+import { confirmEscapeStop } from "./chat/escapeStop";
 import { ChildThreadApprovals } from "./chat/ChildThreadApprovals";
 import {
   draftRuntimeModeLimitsInstance,
@@ -3497,7 +3498,13 @@ export default function ChatView(props: ChatViewProps) {
         ) {
           return false;
         }
-        if (!event.repeat && composerRef.current?.requestStop() !== true) void onInterruptStable();
+        if (event.repeat) return;
+        if (
+          event.key === "Escape" &&
+          !confirmEscapeStop(activeThreadKey, gt`Press Esc again to stop`)
+        )
+          return;
+        if (composerRef.current?.requestStop() !== true) void onInterruptStable();
       },
     },
     fallback: (command) => {
