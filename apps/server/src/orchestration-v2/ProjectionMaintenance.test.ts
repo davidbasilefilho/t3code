@@ -313,8 +313,7 @@ it.effect.each([false, true])(
       yield* TestClock.adjust("23 hours");
       assert.equal((yield* prune()).deletedEventCount, 0);
       yield* TestClock.adjust("1 hour");
-      // Revisions 1 and 2 of the command left the log when a newer one replaced them.
-      assert.equal((yield* prune()).deletedEventCount, 2);
+      assert.equal((yield* prune()).deletedEventCount, 4);
 
       assert.deepEqual(yield* remainingEventIds(threadId), [
         "event:turn-item-compaction:thread",

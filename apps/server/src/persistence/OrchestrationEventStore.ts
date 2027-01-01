@@ -37,17 +37,12 @@ import * as Stream from "effect/Stream";
 
 import { replayAndBufferProjectedLiveEvents } from "../orchestration-v2/LiveStreamBudget.ts";
 import { makeShellChangeLog, type ShellChanges } from "../orchestration-v2/ShellChangeLog.ts";
-import {
-  logsToolItemForWire,
-  projectDomainEventForWire,
-} from "../orchestration-v2/WireProjection.ts";
 
 import {
   toPersistenceDecodeError,
   toPersistenceSqlError,
   type OrchestrationEventStoreError,
 } from "./Errors.ts";
-import { makeReplacedEvents } from "./replacedEvents.ts";
 
 /** Projection metadata rows: events at or below the pruned-through sequence may be gone. */
 export const EVENT_LOG_PRUNED_THROUGH = "event-log-pruned-through";
@@ -61,6 +56,17 @@ export type UnsequencedProjectEvent = ApplicationProjectEvent extends infer Even
     ? Omit<Event, "sequence">
     : never
   : never;
+
+export interface PreparedAppend {
+  readonly inserts: ReadonlyArray<{
+    readonly statement: Statement.Statement<{ readonly sequence: number }>;
+    readonly payloadJson: string;
+  }>;
+  /** Builds the stored events from the rows each insert returned, in order. */
+  readonly stored: (
+    rows: ReadonlyArray<ReadonlyArray<unknown>>,
+  ) => ReadonlyArray<OrchestrationV2StoredEvent>;
+}
 
 export class OrchestrationEventStore extends Context.Service<
   OrchestrationEventStore,
@@ -81,13 +87,20 @@ export class OrchestrationEventStore extends Context.Service<
           readonly sequence: number;
           readonly ordinal?: number;
         }>;
-        /** The whole payload, which the event row keeps only when `logsToolItemForWire` is false. */
         readonly payloadJson: string;
-        /** Runs after `statement` in its transaction, and deletes the events this one replaces. */
-        readonly deleteReplaced: Statement.Statement<never> | undefined;
       },
       OrchestrationEventStoreError
     >;
+    /**
+     * The inserts of `appendAgentEvents`, for a caller that sends them with its own statements.
+     * Undefined when one insert needs the sequence of another; such events must be appended.
+     */
+    readonly prepareAppend: (input: {
+      readonly commandId?: CommandId;
+      readonly events: ReadonlyArray<OrchestrationV2DomainEvent>;
+      /** Replaces the ordinal of the event at the same index. */
+      readonly ordinals?: ReadonlyArray<Statement.Fragment | undefined>;
+    }) => Effect.Effect<PreparedAppend | undefined, OrchestrationEventStoreError>;
     readonly appendAgentEvents: (input: {
       readonly commandId?: CommandId;
       readonly events: ReadonlyArray<OrchestrationV2DomainEvent>;
@@ -474,7 +487,6 @@ const makeEventStore = Effect.gen(function* () {
     `.pipe(Effect.orDie);
   }
   const promptHints = new Map<string, number>();
-  const replacedEvents = makeReplacedEvents();
   const hasPromptReference = sql`orchestration_events.event_type IN ('subagent.updated', 'turn-item.updated')
       AND json_type(orchestration_events.payload_json, '$.promptSequence') = 'integer'`;
   const payloadWithPrompt = sql`json_set(
@@ -636,18 +648,13 @@ const makeEventStore = Effect.gen(function* () {
   // Encoding and inserts share the enclosing append span. A repeated prompt needs its
   // preceding insert's sequence before it can refer to that anchor.
   const prepareInsert = Effect.fnUntraced(function* (
-    input: OrchestrationV2DomainEvent,
+    event: OrchestrationV2DomainEvent,
     commandId: CommandId | undefined,
     prompts: Set<string> | undefined,
     ordinal?: Statement.Fragment,
     skipUnchangedNode = false,
     decoded = false,
   ) {
-    // A command's own events are read back whole.
-    const event =
-      commandId === undefined && logsToolItemForWire(input)
-        ? projectDomainEventForWire(input)
-        : input;
     const subagent =
       event.type === "subagent.updated"
         ? event.payload
@@ -736,25 +743,61 @@ const makeEventStore = Effect.gen(function* () {
           : sql`, json_type(payload_json, '$.promptSequence') IS NULL AS stores_full_prompt`
       }
     `;
-    const replaced = replacedEvents(input);
-    // A command's events are read back by its id. An insert that was skipped replaces nothing.
-    // The plus keeps SQLite off the command index, where most rows are NULL.
-    const deleteReplaced =
-      replaced.length === 0
-        ? undefined
-        : sql<never>`
-            DELETE FROM orchestration_events
-            WHERE event_id IN ${sql.in(replaced)} AND +command_id IS NULL
-              ${
-                // Later rows may borrow the prompt of one that holds it.
-                subagent === undefined
-                  ? sql``
-                  : sql`AND json_type(payload_json, '$.promptSequence') = 'integer'`
-              }
-              AND sequence < (SELECT sequence FROM orchestration_events WHERE event_id = ${event.id})
-          `;
-    return { statement, promptKey, hint, event: input, payloadJson, deleteReplaced };
+    return { statement, promptKey, hint, event, payloadJson };
   });
+
+  const rememberPrompt = (
+    {
+      promptKey,
+      hint,
+    }: { readonly promptKey: string | undefined; readonly hint: number | undefined },
+    row: { readonly sequence: number; readonly stores_full_prompt?: number } | undefined,
+  ) => {
+    if (promptKey === undefined || row === undefined) return;
+    promptHints.delete(promptKey);
+    promptHints.set(
+      promptKey,
+      hint === undefined || row.stores_full_prompt === 1 ? row.sequence : hint,
+    );
+    if (promptHints.size > 4096) {
+      const oldest = promptHints.keys().next().value;
+      if (oldest !== undefined) promptHints.delete(oldest);
+    }
+  };
+
+  const prepareAppend: OrchestrationEventStore["Service"]["prepareAppend"] = Effect.fnUntraced(
+    function* ({ commandId, events, ordinals }) {
+      const prompts = new Set<string>();
+      const inserts: Array<NonNullable<Effect.Success<ReturnType<typeof prepareInsert>>>> = [];
+      for (const [i, event] of events.entries()) {
+        const insert = yield* prepareInsert(event, commandId, prompts, ordinals?.[i]);
+        if (insert === undefined) return undefined;
+        inserts.push(insert);
+      }
+      return {
+        inserts,
+        stored: (rows: ReadonlyArray<ReadonlyArray<unknown>>) =>
+          inserts.map((insert, i) => {
+            const row = rows[i]![0] as {
+              readonly sequence: number;
+              readonly stores_full_prompt?: number;
+              readonly ordinal?: number;
+            };
+            rememberPrompt(insert, row);
+            const { event } = insert;
+            return {
+              sequence: row.sequence,
+              commandId: commandId ?? null,
+              event:
+                event.type === "turn-item.updated" && row.ordinal !== undefined
+                  ? { ...event, payload: { ...event.payload, ordinal: row.ordinal } }
+                  : event,
+            };
+          }),
+      };
+    },
+    Effect.mapError(toPersistenceDecodeError("OrchestrationEventStore.prepareAppend")),
+  );
 
   const appendAgentEvents: OrchestrationEventStore["Service"]["appendAgentEvents"] =
     /* Each append runs under the EventStoreV2.append span. */
@@ -771,29 +814,18 @@ const makeEventStore = Effect.gen(function* () {
             group.push(insert);
             index++;
           }
-          const deletes = group.flatMap(({ deleteReplaced }) => deleteReplaced ?? []);
           const results =
-            group.length === 1 && deletes.length === 0
+            group.length === 1
               ? [yield* group[0]!.statement]
-              : yield* sql.batch([...group.map(({ statement }) => statement), ...deletes]);
-          for (const [i, { event, promptKey, hint }] of group.entries()) {
+              : yield* sql.batch(group.map(({ statement }) => statement));
+          for (const [i, insert] of group.entries()) {
             const row = results[i]?.[0];
-            if (promptKey !== undefined && row !== undefined) {
-              promptHints.delete(promptKey);
-              promptHints.set(
-                promptKey,
-                hint === undefined || row.stores_full_prompt === 1 ? row.sequence : hint,
-              );
-              if (promptHints.size > 4096) {
-                const oldest = promptHints.keys().next().value;
-                if (oldest !== undefined) promptHints.delete(oldest);
-              }
-            }
+            rememberPrompt(insert, row);
             const { sequence, commandId } = yield* decodeV2StoredEventHeader({
               sequence: row?.sequence,
               commandId: input.commandId ?? null,
             });
-            stored.push({ sequence, commandId, event });
+            stored.push({ sequence, commandId, event: insert.event });
           }
         }
         return stored;
@@ -1033,21 +1065,18 @@ const makeEventStore = Effect.gen(function* () {
     appendProjectEvent,
     prepareProgressInsert: Effect.fnUntraced(
       function* (event, ordinal, skipUnchangedNode, decoded = false) {
-        const asDecoded = decoded && encodesAsDecoded(event);
-        const insert = (yield* prepareInsert(
+        return (yield* prepareInsert(
           event,
           undefined,
           undefined,
           ordinal,
           skipUnchangedNode,
-          asDecoded,
+          decoded && encodesAsDecoded(event),
         ))!;
-        if (!logsToolItemForWire(event)) return insert;
-        const { payload } = asDecoded ? event : yield* encodeV2EventJson(event);
-        return { ...insert, payloadJson: yield* encodeJson(payload) };
       },
       Effect.mapError(toPersistenceDecodeError("OrchestrationEventStore.prepareProgressInsert")),
     ),
+    prepareAppend,
     appendAgentEvents,
     readAgentEvents,
     getAgentReplayStats,
