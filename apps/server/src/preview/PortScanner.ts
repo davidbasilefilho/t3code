@@ -470,7 +470,7 @@ const AGENT_MCP_SERVER_ASSIGNMENT = new RegExp(`(?:^|\\s)${AGENT_MCP_SERVER_ENV}
 const DEVTOOLS_PORT_ARGUMENT = /(?:^|[\s\0])--remote-debugging-port=/;
 
 /** Reads NUL-separated entries, as in `/proc/<pid>/environ`. */
-export const parseEnvironThread = (raw: string): ThreadId | null => {
+const parseEnvironThread = (raw: string): ThreadId | null => {
   const prefix = `${AGENT_THREAD_ENV}=`;
   const value = raw
     .split("\0")

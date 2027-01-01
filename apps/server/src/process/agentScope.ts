@@ -21,9 +21,7 @@ import * as Path from "effect/Path";
 import * as Semaphore from "effect/Semaphore";
 
 import * as ServerConfig from "../config.ts";
-import { parseEnvironThread } from "../preview/PortScanner.ts";
 import * as ProcessRunner from "../processRunner.ts";
-import * as AgentHolder from "./agentHolder.ts";
 import * as MacProcessEnvironment from "./macProcessEnvironment.ts";
 import * as ProviderProcesses from "./providerProcesses.ts";
 import { type WindowsKillJob, windowsKillJob } from "./windowsJob.ts";
@@ -126,8 +124,6 @@ const STOPPING_POLL_ATTEMPTS = 20;
 const CLEAR_FAILED_INTERVAL = "1 second";
 const CLEAR_FAILED_ATTEMPTS = 120;
 const MAX_TRACKED_THREADS = 500;
-
-const AGENT_SCOPE_PATTERN = /^t3code-(.+)-[0-9a-f]{8}\.scope$/;
 
 const unitName = (name: string, suffix: string) =>
   `t3code-${name}-${NodeCrypto.randomUUID().slice(0, 8)}.${suffix}`;
@@ -367,7 +363,6 @@ export const make = Effect.gen(function* () {
   const hostEnvironment = yield* HostProcess.Environment;
   const { stateDir } = yield* ServerConfig.ServerConfig;
   const { hasOtherLiveOwner } = yield* ProviderProcesses.ProviderProcesses;
-  const holders = yield* AgentHolder.AgentHolders;
   const totalMemoryBytes = yield* HostProcess.TotalMemoryBytes;
   const ownedSlice = ownedAgentSlice(stateDir);
   const layerScope = yield* Effect.scope;
@@ -417,45 +412,9 @@ export const make = Effect.gen(function* () {
     const controlGroup = values.get("ControlGroup") ?? "";
     const events = controlGroup ? yield* readCgroupFile(controlGroup, "cgroup.events") : "";
     if (parseCgroupCounter(events, "populated") === 0) return;
-    // Stopping the slice would stop the agents this server takes over, so the others go by name.
-    const inherited = [...(holders?.inherited.values() ?? [])];
-    const held = new Set(inherited.flatMap(({ unit }) => (unit === undefined ? [] : [unit])));
-    const heldThreads = new Set(holders?.inherited.keys());
-    const units: Array<string> = [];
-    if (heldThreads.size === 0) {
-      units.push(ownedSlice);
-    } else {
-      const entries = yield* fileSystem
-        .readDirectory(path.join("/sys/fs/cgroup", controlGroup))
-        .pipe(Effect.orElseSucceed(() => [] as ReadonlyArray<string>));
-      for (const name of entries) {
-        if (!name.endsWith(".scope") || held.has(name)) continue;
-        // Another agent scope is never a command scope, even for the same thread.
-        if (AGENT_SCOPE_PATTERN.test(name)) {
-          units.push(name);
-          continue;
-        }
-        const procs = yield* readCgroupFile(path.join(controlGroup, name), "cgroup.procs");
-        let belongsToHeld = false;
-        for (const line of procs.split("\n")) {
-          const pid = line.trim();
-          if (pid.length === 0) continue;
-          const environ = yield* fileSystem
-            .readFileString(`/proc/${pid}/environ`)
-            .pipe(Effect.orElseSucceed(() => ""));
-          const threadId = parseEnvironThread(environ);
-          if (threadId !== null && heldThreads.has(threadId)) {
-            belongsToHeld = true;
-            break;
-          }
-        }
-        if (!belongsToHeld) units.push(name);
-      }
-    }
-    if (units.length === 0) return;
     yield* Effect.logWarning("Stopping agents left by a previous server", { slice: ownedSlice });
     const stopped = yield* runner
-      .run({ command: systemctl, args: ["--user", "stop", ...units], timeout: "30 seconds" })
+      .run({ command: systemctl, args: ["--user", "stop", ownedSlice], timeout: "30 seconds" })
       .pipe(Effect.option);
     if (stopped._tag === "None" || stopped.value.code !== 0) {
       yield* Effect.logWarning("Could not stop agents left by a previous server", {
@@ -592,8 +551,8 @@ export const make = Effect.gen(function* () {
   const stopLaunchedAgents = Effect.fn("agentScope.stopLaunchedAgents")(function* (
     systemctl: string,
   ) {
-    const units = [...launchedUnits].filter((unit) => !holders?.leftUnits.has(unit));
-    if (units.length === 0) return;
+    if (launchedUnits.size === 0) return;
+    const units = [...launchedUnits];
     const stopped = yield* runner
       .run({
         command: systemctl,
@@ -918,7 +877,7 @@ export const make = Effect.gen(function* () {
     return {
       slice: sliceControlGroup,
       scopes: entries.flatMap((unit) => {
-        const agent = AGENT_SCOPE_PATTERN.exec(unit)?.[1];
+        const agent = /^t3code-(.+)-[0-9a-f]{8}\.scope$/.exec(unit)?.[1];
         return agent === undefined
           ? []
           : [{ path: path.join(ownedControlGroup, unit), threadId: threadByUnit.get(unit), agent }];
@@ -989,14 +948,6 @@ export const make = Effect.gen(function* () {
         const owner = findByUnit(unit);
         if (owner !== undefined) owner[1].pid = pid;
       }),
-    adopt: Effect.fn("AgentScope.adopt")(function* (threadId, unit, pid) {
-      const scope = yield* systemd;
-      if (scope === undefined) return;
-      launchedUnits.add(unit);
-      yield* track(scope.systemctl, threadId, unit);
-      const tracked = scopeByThread.get(threadId);
-      if (tracked !== undefined) tracked.pid = pid;
-    }),
     kill,
     controlGroups,
     clear,
@@ -1006,5 +957,4 @@ export const make = Effect.gen(function* () {
 export const layer = Layer.effect(AgentScope, make).pipe(
   Layer.provide(ProcessRunner.layer),
   Layer.provideMerge(ProviderProcesses.layer),
-  Layer.provideMerge(AgentHolder.layer),
 );

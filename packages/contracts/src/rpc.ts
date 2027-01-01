@@ -418,8 +418,6 @@ import {
   ServerProviderUpdatedPayload,
   ProviderRuntimeModeLimitsInput,
   ProviderRuntimeModeLimitsResult,
-  ServerRestartingError,
-  ServerScheduledUpdate,
   ServerSelfUpdateError,
   ServerNpmRelease,
   ServerNpmReleaseError,
@@ -663,8 +661,6 @@ export const WS_METHODS = {
   serverUpdateServer: "server.updateServer",
   serverUpdateServerWithProgress: "server.updateServerWithProgress",
   serverCommitDesktopUpdate: "server.commitDesktopUpdate",
-  serverGetScheduledUpdate: "server.getScheduledUpdate",
-  serverCancelScheduledUpdate: "server.cancelScheduledUpdate",
   serverUpsertKeybinding: "server.upsertKeybinding",
   serverRemoveKeybinding: "server.removeKeybinding",
   serverRunStorageCleanup: "server.runStorageCleanup",
@@ -1036,18 +1032,6 @@ const WsServerCommitDesktopUpdateRpc = Rpc.make(WS_METHODS.serverCommitDesktopUp
   payload: DesktopUpdateCommitInput,
   success: ServerSelfUpdateResult,
   error: Schema.Union([ServerSelfUpdateError, EnvironmentAuthorizationError]),
-});
-
-const WsServerGetScheduledUpdateRpc = Rpc.make(WS_METHODS.serverGetScheduledUpdate, {
-  payload: Schema.Struct({}),
-  success: Schema.NullOr(ServerScheduledUpdate),
-  stream: true,
-  error: EnvironmentAuthorizationError,
-});
-
-const WsServerCancelScheduledUpdateRpc = Rpc.make(WS_METHODS.serverCancelScheduledUpdate, {
-  payload: Schema.Struct({}),
-  error: Schema.Union([ServerRestartingError, EnvironmentAuthorizationError]),
 });
 
 const WsToolsListRpc = Rpc.make(WS_METHODS.toolsList, {
@@ -2502,12 +2486,6 @@ const WsOrchestrationV2GetThreadProjectionRpc = Rpc.make(
   },
 );
 
-const WsOrchestrationV2PrepareTurnRpc = Rpc.make(ORCHESTRATION_V2_WS_METHODS.prepareTurn, {
-  payload: OrchestrationV2RpcSchemas.prepareTurn.input,
-  success: OrchestrationV2RpcSchemas.prepareTurn.output,
-  error: EnvironmentAuthorizationError,
-});
-
 const WsOrchestrationV2StopWorkflowRpc = Rpc.make(ORCHESTRATION_V2_WS_METHODS.stopWorkflow, {
   payload: OrchestrationV2RpcSchemas.stopWorkflow.input,
   success: OrchestrationV2RpcSchemas.stopWorkflow.output,
@@ -2877,8 +2855,6 @@ export const WsRpcGroup = RpcGroup.make(
   WsServerGetNpmReleaseRpc,
   WsServerUpdateServerWithProgressRpc,
   WsServerCommitDesktopUpdateRpc,
-  WsServerGetScheduledUpdateRpc,
-  WsServerCancelScheduledUpdateRpc,
   WsServerUpsertKeybindingRpc,
   WsServerRemoveKeybindingRpc,
   WsServerRunStorageCleanupRpc,
@@ -3102,7 +3078,6 @@ export const WsRpcGroup = RpcGroup.make(
   WsOrchestrationV2DispatchCommandRpc,
   WsOrchestrationV2GetWorkflowScriptRpc,
   WsOrchestrationV2GetNativeChildWorkRpc,
-  WsOrchestrationV2PrepareTurnRpc,
   WsOrchestrationV2StopWorkflowRpc,
   WsOrchestrationV2ForceStopThreadRpc,
   WsOrchestrationV2GetTurnItemRpc,
