@@ -1475,7 +1475,7 @@ export const make = Effect.gen(function* () {
                 }),
             ),
           );
-        retiredEffects = result.cancelledEffectCount;
+        retiredEffects = result.cancelledEffectIds.length;
       }
       return {
         terminalizedRuns: runs.length,
