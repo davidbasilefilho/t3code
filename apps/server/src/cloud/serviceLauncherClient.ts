@@ -3,7 +3,6 @@ import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Context from "effect/Context";
 import * as Cause from "effect/Cause";
 import * as Duration from "effect/Duration";
-import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -130,8 +129,6 @@ export class ServiceLauncherClient extends Context.Service<
       readonly targetVersion: string;
       readonly dbPath: string;
     }) => Effect.Effect<string, ServiceLauncherClientError | ServiceLauncherRejectedError>;
-    /** Settles once the launcher is gone, after which it can neither stop nor update this server. */
-    readonly disconnected: Effect.Effect<void>;
     /** Owned `t3` launchers move to the new runtime only when this start commits the trial. */
     readonly prepareTrial: (input: {
       readonly baseDir: string;
@@ -457,12 +454,6 @@ export const make = Effect.fn("cloud.service_launcher_client.make")(function* (o
       }),
     );
 
-  // Listens from the start: the event comes once, also right after the launcher accepts an update.
-  const disconnected = yield* Deferred.make<void>();
-  const onDisconnected = () => Deferred.doneUnsafe(disconnected, Effect.void);
-  host.on("disconnect", onDisconnected);
-  yield* Effect.addFinalizer(() => Effect.sync(() => host.off("disconnect", onDisconnected)));
-
   const requestUpdate = (input: { readonly targetVersion: string; readonly dbPath: string }) =>
     exchange(
       { type: "request-update", ...input },
@@ -522,7 +513,6 @@ export const make = Effect.fn("cloud.service_launcher_client.make")(function* (o
     managed,
     protocol: context?.protocol,
     requestUpdate,
-    disconnected: Deferred.await(disconnected),
     prepareTrial,
   });
 });

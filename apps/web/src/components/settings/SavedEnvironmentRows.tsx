@@ -64,7 +64,7 @@ import { accessSettingTarget, tunnelOffQuestion } from "@t3tools/client-runtime/
 import { requestConfirmDialog } from "~/confirmDialog";
 import { useAccessSettingsEnvironment } from "./AccessSettingsSection";
 import { useCloudLinkController } from "~/cloud/useCloudLinkController";
-import { usePrimaryCloudLinkState } from "~/cloud/cloudLinkState";
+import { useCloudLinkStatePoll, usePrimaryCloudLinkState } from "~/cloud/cloudLinkState";
 import { t3ConnectMcpUrl } from "@t3tools/client-runtime/t3-connect-state";
 import { useManagedTunnelUsage } from "~/cloud/managedRelayState";
 import { useT3ConnectAccountPage } from "../clerk/T3ConnectAccountPages";
@@ -83,7 +83,6 @@ import {
   ServerUpdateAction,
   ServerUpdateProgress,
 } from "../ServerUpdateAction";
-import { ScheduledServerUpdate } from "../ScheduledServerUpdate";
 import { CloudEnvironmentConnectRows } from "../cloud/CloudEnvironmentConnectList";
 import { useT3ConnectAuthPrompt } from "../clerk/useT3ConnectAuthPrompt";
 
@@ -210,7 +209,6 @@ export function SavedBackendListRow({
   const { copyToClipboard: copyMcpUrl } = useCopyMcpUrl();
   const versionMismatch = resolveServerConfigVersionMismatch(environment.serverConfig, messages);
   const serverUpdateState = useAtomValue(serverEnvironment.updateStateAtom(environmentId));
-  const scheduledUpdate = useAtomValue(serverEnvironment.scheduledUpdateAtom(environmentId));
   const resumingServerUpdate =
     serverUpdateState.status === "running" && serverUpdateState.stage === "resuming";
   const status = savedBackendStatus(environment, messages);
@@ -268,7 +266,6 @@ export function SavedBackendListRow({
     enabled &&
     isConnected &&
     versionMismatch !== null &&
-    scheduledUpdate === null &&
     (serverUpdateState.status === "idle" || serverUpdateState.status === "failed");
 
   const statusTooltip = `${
@@ -376,15 +373,6 @@ export function SavedBackendListRow({
           {serverUpdateState.status !== "idle" ? (
             <div className="mt-1 max-w-md">
               <ServerUpdateProgress state={serverUpdateState} />
-            </div>
-          ) : null}
-          {scheduledUpdate !== null ? (
-            <div className="mt-1 max-w-md">
-              <ScheduledServerUpdate
-                environmentId={environmentId}
-                serverLabel={environment.label}
-                scheduled={scheduledUpdate}
-              />
             </div>
           ) : null}
         </>
@@ -761,20 +749,18 @@ function ConfiguredCloudLinkRow({
       <T>Sign in</T>
     </Button>
   );
-  const refreshLinkState = useEffectEvent(cloudLinkState.refresh);
   // The onboarding dialog keeps this atom mounted from app start, so its revalidate-on-mount never
   // fires for this row. Refresh on open, but leave a read that is still running to answer.
   const refreshOnOpen = useEffectEvent(() => {
     if (!cloudLinkState.isPending) cloudLinkState.refresh();
   });
-  // The server rechecks reachability when the tunnel's 30 s readiness poll changes.
-  // Poll while mounted, so a failed read does not stop later ones.
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- refreshes the cloud link state on open and every 30 s while mounted
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- refreshes the cloud link state once when this row opens
   useEffect(() => {
     refreshOnOpen();
-    const interval = window.setInterval(() => refreshLinkState(), 30_000);
-    return () => window.clearInterval(interval);
   }, []);
+  // The server rechecks reachability when the tunnel's 30 s readiness poll changes.
+  // Poll while mounted and visible, so a failed read does not stop later ones.
+  useCloudLinkStatePoll(cloudLinkState.refresh, 30_000);
   const reachability = managedTunnelActive ? cloudLinkState.data?.reachability : undefined;
   const reachabilityStatus =
     reachability?.status === "reachable" ? (

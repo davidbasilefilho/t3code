@@ -14,11 +14,11 @@ import {
   type ServerFeatureFlags,
   type ServerLifecycleStreamReadyEvent,
   type ServerSelfUpdateProgressEvent,
-  type ServerScheduledUpdate,
   type ServerSelfUpdateResult,
   ServerSelfUpdateError,
 } from "@t3tools/contracts/server";
 import {
+  type ServerSettings,
   SERVER_SETTINGS_DEFAULTS_DIGEST,
   resolveProviderInstanceEnabled,
   canReclaimDatabase,
@@ -51,7 +51,6 @@ import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
-import * as SubscriptionRef from "effect/SubscriptionRef";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 import * as AtomRegistry from "effect/reactivity/AtomRegistry";
@@ -70,6 +69,7 @@ import * as EnvironmentRegistry from "../connection/registry.ts";
 import * as EnvironmentSupervisor from "../connection/supervisor.ts";
 import { safeErrorLogAttributes } from "../errors/safeLog.ts";
 import * as Persistence from "../platform/persistence.ts";
+import { groupUpdates, publishWaitingUpdates } from "./groupedUpdates.ts";
 import { persistQuery, type QueryPersistence } from "./queryPersistence.ts";
 import { sameData } from "./sameData.ts";
 import { readWrappedThreadHistory } from "./wrappedThreadHistory.ts";
@@ -312,8 +312,6 @@ export type ServerUpdateState =
 export interface ServerUpdateTarget {
   readonly environmentId: EnvironmentId;
   readonly input: EnvironmentRpcInput<typeof WS_METHODS.serverUpdateServer>;
-  /** Cuts off running threads. Without it the server restarts once none would be. */
-  readonly restartNow?: boolean;
 }
 
 const IDLE_SERVER_UPDATE_STATE: ServerUpdateState = { status: "idle" };
@@ -748,7 +746,6 @@ export interface ServerUpdateRunOptions {
  */
 const runServerUpdate = Effect.fn("ServerUpdate.run")(function (options: ServerUpdateRunOptions) {
   const { target, setState } = options;
-  const input = target.restartNow === true ? target.input : { ...target.input, waitForWork: true };
   let targetVersion = target.input.targetVersion;
   let fromVersion = options.currentConfig()?.environment.serverVersion ?? targetVersion;
   let currentStage: ServerUpdateStage = "downloading";
@@ -833,7 +830,11 @@ const runServerUpdate = Effect.fn("ServerUpdate.run")(function (options: ServerU
             Stream.unwrap(
               acceptingSession.pipe(
                 Effect.map((session) =>
-                  runStreamInSession(session, WS_METHODS.serverUpdateServerWithProgress, input),
+                  runStreamInSession(
+                    session,
+                    WS_METHODS.serverUpdateServerWithProgress,
+                    target.input,
+                  ),
                 ),
               ),
             ),
@@ -875,7 +876,7 @@ const runServerUpdate = Effect.fn("ServerUpdate.run")(function (options: ServerU
             target.environmentId,
             acceptingSession.pipe(
               Effect.flatMap((session) =>
-                requestInSession(session, WS_METHODS.serverUpdateServer, input),
+                requestInSession(session, WS_METHODS.serverUpdateServer, target.input),
               ),
             ),
           )
@@ -913,7 +914,6 @@ const runServerUpdate = Effect.fn("ServerUpdate.run")(function (options: ServerU
       }
 
       targetVersion = updateResult.targetVersion;
-      if (updateResult.scheduled === true) return updateResult;
 
       currentStage = "resuming";
       yield* setState({
@@ -927,12 +927,11 @@ const runServerUpdate = Effect.fn("ServerUpdate.run")(function (options: ServerU
     }).pipe(Effect.mapError(localizeServerSelfUpdateError));
 
     // A track switch's desktop host already on its track's newest build only saved the
-    // track; nothing restarts. A scheduled update restarts later, and the server publishes it.
+    // track; nothing restarts.
     if (
-      result.scheduled === true ||
-      (result.method === "desktop-app" &&
-        result.desktopUpdateToken === undefined &&
-        result.targetVersion === fromVersion)
+      result.method === "desktop-app" &&
+      result.desktopUpdateToken === undefined &&
+      result.targetVersion === fromVersion
     ) {
       yield* setState(IDLE_SERVER_UPDATE_STATE);
       return result;
@@ -1066,6 +1065,20 @@ export async function writeAgentMcpServerOff<A>(
   }
 }
 
+/** The settings that decide how thread lists show an environment's rows. */
+export type ThreadListSettings = Pick<
+  ServerSettings,
+  "hideTaggedThreads" | "hiddenThreadTags" | "threadGroupsEnabled" | "snoozePresets"
+>;
+
+/** Null while hiding is off. */
+function hiddenTagsOf(settings: ThreadListSettings): ReadonlyArray<string> | null {
+  if (!settings.hideTaggedThreads) return null;
+  // Tags are trimmed on write; trim hand-edited entries so " private" still matches.
+  const tags = settings.hiddenThreadTags.map((tag) => tag.trim()).filter((tag) => tag !== "");
+  return tags.length > 0 ? tags : null;
+}
+
 /**
  * The config subscription's options come from `EnvironmentServers.layer`, which takes the
  * session's own options so only one config subscription opens per environment.
@@ -1084,6 +1097,12 @@ export function createServerEnvironmentAtoms<R, E>(
     ) => Atom.Atom<ServerConfig | null>;
     /** Machine refresh replies carry no providers; the config stream already delivers them. */
     readonly omitRefreshedProviders?: boolean;
+    /**
+     * For a host that shows thread rows before it reads any config: what it knows of these settings
+     * by then. Used only while an environment's config is not read, so hidden threads never show.
+     * Each config that is read replaces its entry, so a list that opens later starts from that.
+     */
+    readonly startupListSettingsAtom?: Atom.Atom<Map<EnvironmentId, ThreadListSettings>>;
   },
 ) {
   const configScheduler = createAtomCommandScheduler();
@@ -1113,7 +1132,7 @@ export function createServerEnvironmentAtoms<R, E>(
     (subscription) =>
       subscription.omitKeybindings !== true && subscription.keybindingsOverridesOnly === true,
   );
-  const configProjectionStreamFamily = Atom.family((environmentId: EnvironmentId) =>
+  const configProjectionSourceFamily = Atom.family((environmentId: EnvironmentId) =>
     runtime.atom(
       Stream.unwrap(
         Effect.map(EnvironmentServers.EnvironmentServers, (servers) =>
@@ -1121,6 +1140,13 @@ export function createServerEnvironmentAtoms<R, E>(
         ),
       ),
     ),
+  );
+  /** True once the cached config is read, also when none was saved. */
+  const configCacheReadAtom = Atom.family((environmentId: EnvironmentId) =>
+    Atom.make((get) => !AsyncResult.isInitial(get(configProjectionSourceFamily(environmentId)))),
+  );
+  const configProjectionStreamFamily = Atom.family((environmentId: EnvironmentId) =>
+    groupUpdates(configProjectionSourceFamily(environmentId)),
   );
   const configProjectionFamily = Atom.family((environmentId: EnvironmentId) =>
     Atom.make((get) => {
@@ -1233,14 +1259,38 @@ export function createServerEnvironmentAtoms<R, E>(
       Atom.withLabel(`environment-data:server:settings:${environmentId}`),
     ),
   );
+  const listSettings = (
+    get: Atom.AtomContext,
+    environmentId: EnvironmentId,
+  ): { readonly settings: ThreadListSettings | null; readonly fromConfig: boolean } => {
+    const settings = get(settingsValueAtom(environmentId));
+    const lastKnown =
+      options.startupListSettingsAtom === undefined
+        ? undefined
+        : get(options.startupListSettingsAtom);
+    if (settings === null) {
+      return { settings: lastKnown?.get(environmentId) ?? null, fromConfig: false };
+    }
+    lastKnown?.set(environmentId, settings);
+    return { settings, fromConfig: true };
+  };
   const hiddenThreadTagsAtom = Atom.family((environmentId: EnvironmentId) =>
     Atom.make((get) => {
-      const settings = get(settingsValueAtom(environmentId));
-      if (settings?.hideTaggedThreads !== true) return null;
-      // Tags are trimmed on write; trim hand-edited entries so " private" still matches.
-      const tags = settings.hiddenThreadTags.map((tag) => tag.trim()).filter((tag) => tag !== "");
-      return tags.length > 0 ? tags : null;
+      const { settings, fromConfig } = listSettings(get, environmentId);
+      const next = { tags: settings === null ? null : hiddenTagsOf(settings), fromConfig };
+      // Only a filter that no config has confirmed yet may use a replacement cache.
+      const previous = Option.getOrUndefined(get.self<typeof next>());
+      if (previous?.fromConfig !== true) return next;
+      if (!fromConfig) return previous;
+      if (get(options.initialConfigValueAtom(environmentId)) === null) {
+        const projection = get(configProjectionFamily(environmentId));
+        if (!AsyncResult.isSuccess(projection) || projection.value.source === "cache")
+          return previous;
+      }
+      return next;
     }).pipe(
+      Atom.setIdleTTL(0),
+      Atom.map(({ tags }) => tags),
       // Trimming makes a new array on every settings push; keep equal lists stable.
       Atom.withEquality(
         (a: ReadonlyArray<string> | null, b: ReadonlyArray<string> | null) =>
@@ -1253,11 +1303,22 @@ export function createServerEnvironmentAtoms<R, E>(
       Atom.withLabel(`environment-data:server:hidden-thread-tags:${environmentId}`),
     ),
   );
+  /**
+   * True until `hiddenThreadTagsAtom` knows the filter, or that no config is saved. Follows the
+   * shown config, which can come later than `configCacheReadAtom` (see `groupUpdates`).
+   */
+  const hiddenThreadTagsUnreadAtom = Atom.family((environmentId: EnvironmentId) =>
+    Atom.make(
+      (get) =>
+        listSettings(get, environmentId).settings === null &&
+        AsyncResult.isInitial(get(configProjectionStreamFamily(environmentId))),
+    ).pipe(Atom.withLabel(`environment-data:server:hidden-thread-tags-unread:${environmentId}`)),
+  );
   /** Whether the environment's Labs → Thread groups setting is on. Off until its config loads. */
   const threadGroupsEnabledAtom = Atom.family((environmentId: EnvironmentId) =>
-    Atom.make((get) => get(settingsValueAtom(environmentId))?.threadGroupsEnabled === true).pipe(
-      Atom.withLabel(`environment-data:server:thread-groups-enabled:${environmentId}`),
-    ),
+    Atom.make(
+      (get) => listSettings(get, environmentId).settings?.threadGroupsEnabled === true,
+    ).pipe(Atom.withLabel(`environment-data:server:thread-groups-enabled:${environmentId}`)),
   );
   const usagePricesAtom = Atom.family((environmentId: EnvironmentId) =>
     Atom.make((get) => {
@@ -1438,32 +1499,6 @@ export function createServerEnvironmentAtoms<R, E>(
       Atom.withLabel(`environment-data:server:legacy-thread-migration:${environmentId}`),
     ),
   );
-  const scheduledUpdate = createEnvironmentRpcSubscriptionAtomFamily(runtime, {
-    label: "environment-data:server:scheduled-update",
-    tag: WS_METHODS.serverGetScheduledUpdate,
-    // The last answer says nothing about a server that is away, perhaps restarting.
-    transform: (updates) =>
-      Stream.unwrap(
-        Effect.map(EnvironmentSupervisor.EnvironmentSupervisor, (supervisor) =>
-          Stream.merge(
-            updates,
-            SubscriptionRef.changes(supervisor.state).pipe(
-              Stream.filter(({ phase }) => phase !== "connected"),
-              Stream.map(() => null),
-            ),
-          ),
-        ),
-      ),
-  });
-  /** The update waiting for a connected server's threads, or whose restart failed; not while this client restarts it. */
-  const scheduledUpdateAtom = Atom.family((environmentId: EnvironmentId) =>
-    Atom.make((get): ServerScheduledUpdate | null =>
-      get(configValueAtom(environmentId))?.environment.capabilities.serverUpdateWaitsForWork ===
-        true && get(updateStateValueAtom(environmentId)).status !== "running"
-        ? AsyncResult.getOrElse(get(scheduledUpdate({ environmentId, input: {} })), () => null)
-        : null,
-    ).pipe(Atom.withLabel(`environment-data:server:scheduled-update-value:${environmentId}`)),
-  );
   const databaseStorage = createEnvironmentRpcSubscriptionAtomFamily(runtime, {
     label: "environment-data:server:database-storage",
     tag: WS_METHODS.serverGetDatabaseStorage,
@@ -1610,6 +1645,7 @@ export function createServerEnvironmentAtoms<R, E>(
 
   return {
     configValueAtom,
+    configCacheReadAtom,
     skillMentionsAtom,
     runStorageCleanup: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:run-storage-cleanup",
@@ -1632,6 +1668,7 @@ export function createServerEnvironmentAtoms<R, E>(
     updateStateAtom,
     settingsValueAtom,
     hiddenThreadTagsAtom,
+    hiddenThreadTagsUnreadAtom,
     threadGroupsEnabledAtom,
     usageModelFilterAtom,
     providersValueAtom,
@@ -1923,15 +1960,24 @@ export function createServerEnvironmentAtoms<R, E>(
       label: "environment-data:server:wrapped-history",
       tag: WS_METHODS.serverGetWrappedHistory,
       persistence: persistQuery(WrappedHistory),
-      execute: (input, _emit, saved) =>
-        Option.isSome(saved) &&
-        saved.value.fromThreads !== 1 &&
-        saved.value.namesRetired === 1 &&
-        saved.value.countsPaths === 1 &&
-        saved.value.spend?.byDay !== undefined &&
-        saved.value.spend.items.every(({ d }) => d !== undefined)
-          ? Effect.succeed(saved.value)
+      execute: (input, _emit, saved) => {
+        const complete = Option.filter(
+          saved,
+          ({ fromThreads, namesRetired, countsPaths, spend }) =>
+            fromThreads !== 1 &&
+            namesRetired === 1 &&
+            countsPaths === 1 &&
+            spend?.byDay !== undefined &&
+            spend.items.every(({ d }) => d !== undefined),
+        );
+        return Option.isSome(complete) && complete.value.spend?.byQuarterHour !== undefined
+          ? Effect.succeed(complete.value)
           : request(WS_METHODS.serverGetWrappedHistory, input).pipe(
+              // A server that cannot load prices now answers without spend. A year that only lacks
+              // quarter hours has nothing else to gain from that answer.
+              Effect.map((history) =>
+                history.spend === undefined ? Option.getOrElse(complete, () => history) : history,
+              ),
               Effect.catchCauseIf(
                 (cause) => isUnknownRequestTag(cause),
                 (cause) => {
@@ -1960,7 +2006,8 @@ export function createServerEnvironmentAtoms<R, E>(
                 duration: "2 minutes",
                 orElse: () => Effect.fail(new WrappedReadError({ cause: "Timed out." })),
               }),
-            ),
+            );
+      },
     }),
     resourceTelemetry: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
       label: "environment-data:server:resource-telemetry",
@@ -2017,6 +2064,8 @@ export function createServerEnvironmentAtoms<R, E>(
       // Untraced: the RPC command wrapper and `EnvironmentServers.recordProviderRefresh` own the spans.
       execute: Effect.fnUntraced(function* (input, registry, environmentId) {
         const { instanceId, cwd } = input;
+        // A changed catalog can still wait for its group, and then its lists would not be asked for.
+        publishWaitingUpdates();
         const currentConfig: ServerConfig | null = registry.get(configValueAtom(environmentId));
         const provider =
           instanceId === undefined || cwd === undefined
@@ -2081,12 +2130,6 @@ export function createServerEnvironmentAtoms<R, E>(
       tag: WS_METHODS.serverUpdateProvider,
     }),
     updateServer,
-    scheduledUpdateAtom,
-    cancelScheduledUpdate: createEnvironmentRpcCommand(runtime, {
-      label: "environment-data:server:cancel-scheduled-update",
-      tag: WS_METHODS.serverCancelScheduledUpdate,
-      concurrency: { mode: "singleFlight", key: ({ environmentId }) => environmentId },
-    }),
     stageServerUpdate: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:stage-update",
       tag: WS_METHODS.serverUpdateServer,

@@ -8,28 +8,15 @@ import { ArrowUpCircleIcon, TriangleAlertIcon } from "lucide-react";
 import { getMessages, msg, T, useGT, useMessages } from "gt-react";
 import { type ComponentProps, type ReactNode, useId, useRef, useState } from "react";
 import { flushSync } from "react-dom";
-import {
-  isAtomCommandInterrupted,
-  runAtomCommand,
-  settlePromise,
-  squashAtomCommandFailure,
-} from "@t3tools/client-runtime/state/runtime";
+import { settlePromise, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import { requestConfirmDialog } from "../../confirmDialog";
 import { isElectron } from "../../env";
 import { useLocalStorage } from "../../hooks/useLocalStorage";
 import { useMediaQuery } from "../../hooks/useMediaQuery";
 import { cn } from "../../lib/utils";
 import { ensureLocalApi } from "../../localApi";
-import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { useDesktopUpdateState } from "../../state/desktopUpdate";
-import { localWaitingServerAtom } from "../../state/localWaitingServer";
 import { usePrimaryManagedPolicy } from "../../state/managedPolicy";
-import { primaryEnvironmentIdAtom } from "../../state/primaryEnvironment";
-import {
-  primaryScheduledUpdateAtom,
-  primaryServerUpdateStateAtom,
-  serverEnvironment,
-} from "../../state/server";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import {
   canCheckForUpdate,
@@ -65,19 +52,13 @@ import {
   shouldContinueDesktopUpdateCheckAnimation,
   shouldShowDesktopUpdateCheckIcon,
 } from "./DesktopUpdateStatusIcon";
-import { SidebarScheduledUpdates } from "./SidebarScheduledUpdates";
 import { SidebarUpdateReleaseNotes } from "./SidebarUpdateReleaseNotes";
 import { SidebarUpdateCapsule } from "./SidebarUpdateCapsule";
 import { UpdateEverythingDialog } from "./UpdateEverythingDialog";
-import {
-  isWaitingToRestart,
-  type LocalInstallOutcome,
-  type UpdateEverythingRun,
-  type UpdateRunLocalState,
-} from "./updateEverything.logic";
+import type { UpdateEverythingRun, UpdateRunLocalState } from "./updateEverything.logic";
 import {
   clearSavedUpdateEverythingResult,
-  saveLocalUpdateResult,
+  saveUpdateEverythingResult,
   useUpdateEverythingRun,
 } from "./updateEverythingRun";
 import { type ReportLocalUpdateError, useUpdateEverything } from "./useUpdateEverything";
@@ -206,51 +187,24 @@ export async function installLocalUpdate(
   bridge: DesktopBridge,
   expectedVersion: string,
   reportError: ReportLocalUpdateError = toastUpdateError,
-  promisedToWait = false,
-): Promise<LocalInstallOutcome> {
-  // This app's server can be reconnecting by now. Asking it then fails, where the desktop bridge
-  // would break the promise and interrupt its threads.
-  const environmentId =
-    appAtomRegistry.get(localWaitingServerAtom(expectedVersion)) ??
-    (promisedToWait ? appAtomRegistry.get(primaryEnvironmentIdAtom) : null);
-  if (environmentId === null && promisedToWait) {
-    const m = await getMessages();
-    reportError(m(msg("Could not install update")), m(msg("Install failed.")));
-    return "failed";
-  }
-  if (environmentId !== null) {
-    const result = await runAtomCommand(
-      appAtomRegistry,
-      serverEnvironment.updateServer,
-      { environmentId, input: { targetVersion: expectedVersion } },
-      { reportFailure: false },
-    );
-    if (result._tag === "Success") return "waiting";
-    if (isAtomCommandInterrupted(result)) return "failed";
-    const m = await getMessages();
-    reportError(
-      m(msg("Could not install update")),
-      thrownErrorMessage(squashAtomCommandFailure(result), m) ?? m(msg("Install failed.")),
-    );
-    return "failed";
-  }
+): Promise<boolean> {
   try {
     const result = await installDesktopUpdate(bridge, expectedVersion);
-    if (result.completed && result.accepted) return "restarting";
+    if (result.completed && result.accepted) return true;
     const m = await getMessages();
     const actionError = getDesktopUpdateActionError(result, expectedVersion, m);
     if (actionError) {
       reportError(m(msg("Could not install update")), actionError);
-      return "failed";
+      return false;
     }
-    return result.accepted ? "restarting" : "failed";
+    return result.accepted;
   } catch (error) {
     const m = await getMessages();
     reportError(
       m(msg("Could not install update")),
       thrownErrorMessage(error, m) ?? m(msg("Install failed.")),
     );
-    return "failed";
+    return false;
   }
 }
 
@@ -260,11 +214,10 @@ export async function confirmAndInstallLocalUpdate(
 ) {
   const version = state.downloadedVersion;
   if (!version) return;
-  const waits = appAtomRegistry.get(localWaitingServerAtom(version)) !== null;
   const m = await getMessages();
   try {
     const confirmed = await requestConfirmDialog(
-      getDesktopUpdateInstallConfirmationMessage(state, m, waits),
+      getDesktopUpdateInstallConfirmationMessage(state, m),
       {
         initialFocus: "confirm",
         details:
@@ -283,7 +236,7 @@ export async function confirmAndInstallLocalUpdate(
     );
     return;
   }
-  await installLocalUpdate(bridge, version, toastUpdateError, waits);
+  await installLocalUpdate(bridge, version);
 }
 
 function ManualUpdateNotice({
@@ -343,8 +296,9 @@ function SidebarUpdateControl() {
   // The desktop updates this machine, whose policy the primary environment reports.
   const updatesDenial = managedUpdatesDenial(usePrimaryManagedPolicy(), messages);
   const [isActionPending, setIsActionPending] = useState(false);
-  const [providerCheck, setProviderCheck] = useState<"button" | "dialog" | null>(null);
-  const isCheckingProviders = providerCheck === "button";
+  const [isCheckingProviders, setIsCheckingProviders] = useState(false);
+  // Reopening the dialog can start a check while an earlier one still runs.
+  const [runningDialogChecks, setRunningDialogChecks] = useState(0);
   const [isConfirmingEverything, setIsConfirmingEverything] = useState(false);
   const [checkAnimationKey, setCheckAnimationKey] = useState(0);
   const [releaseNotesPopoverHandle] = useState(() => PopoverCreateHandle());
@@ -370,13 +324,7 @@ function SidebarUpdateControl() {
     }
   }
 
-  // This app's update installs when its server restarts, so it is not offered again meanwhile.
-  const waitsToRestart = isWaitingToRestart({
-    scheduledUpdate: useAtomValue(primaryScheduledUpdateAtom),
-  });
-  const restarts = useAtomValue(primaryServerUpdateStateAtom).status === "running";
-  const action =
-    state && !waitsToRestart && !restarts ? resolveDesktopUpdateButtonAction(state) : "none";
+  const action = state ? resolveDesktopUpdateButtonAction(state) : "none";
   const isDownloading = state?.status === "downloading";
   const localUpdateVersion =
     state && action !== "none" ? getDesktopUpdateDownloadedVersion(state) : null;
@@ -385,10 +333,6 @@ function SidebarUpdateControl() {
     localUpdateVersion,
     undefined,
     isConfirmingEverything && action === "download",
-  );
-  const scheduledMachines = everything.machines.flatMap(
-    ({ environmentId, label, scheduledUpdate }) =>
-      scheduledUpdate == null ? [] : [{ environmentId, label, scheduledUpdate }],
   );
   const checkProviderUpdates = useCheckProviderUpdates();
   const providerCheckFailed = useAtomValue(providerUpdateCheckFailedAtom);
@@ -461,14 +405,14 @@ function SidebarUpdateControl() {
       setReleaseNotesOpen(false);
       setIsConfirmingEverything(true);
       // Machines that still cache an older latest version add their rows while the dialog is open.
-      setProviderCheck("dialog");
+      setRunningDialogChecks((count) => count + 1);
       // With no app update on offer, a newer build found now adds this app's row too.
       const appCheck =
         bridge && action === "none" && canCheckForUpdate(state)
           ? bridge.checkForUpdate()
           : undefined;
       void Promise.allSettled([appCheck, checkProviderUpdates({ quiet: true })]).then(() =>
-        setProviderCheck(null),
+        setRunningDialogChecks((count) => count - 1),
       );
       return;
     }
@@ -517,8 +461,8 @@ function SidebarUpdateControl() {
           }),
         );
       });
-    setProviderCheck("button");
-    const providersChecked = checkProviderUpdates().finally(() => setProviderCheck(null));
+    setIsCheckingProviders(true);
+    const providersChecked = checkProviderUpdates().finally(() => setIsCheckingProviders(false));
     void Promise.allSettled([appCheck, providersChecked]).then(() => setIsActionPending(false));
   };
 
@@ -537,8 +481,8 @@ function SidebarUpdateControl() {
           : {}),
         ...(bridge && action !== "none"
           ? {
-              installLocal: (reportError, version, promisedToWait) =>
-                installLocalUpdate(bridge, version, reportError, promisedToWait),
+              installLocal: (reportError, version) =>
+                installLocalUpdate(bridge, version, reportError),
             }
           : {}),
       }),
@@ -587,7 +531,12 @@ function SidebarUpdateControl() {
         ) : null
       }
       restarts={everything.restarts}
-      checking={providerCheck === "dialog"}
+      checking={runningDialogChecks > 0}
+      checkFailed={
+        state?.status === "error" ||
+        providerCheckFailed === "versions" ||
+        everything.uncheckedProvidersNote !== null
+      }
       onConfirm={() => void runEverything()}
     />
   );
@@ -633,12 +582,14 @@ function SidebarUpdateControl() {
             window.desktopBridge
               ? {
                   onRestart: async () => {
-                    saveLocalUpdateResult(localUpdateVersion);
-                    const outcome = await installLocalUpdate(
-                      window.desktopBridge!,
-                      localUpdateVersion,
-                    );
-                    if (outcome === "failed") {
+                    saveUpdateEverythingResult({
+                      localVersion: localUpdateVersion,
+                      updatedServers: 0,
+                      updatedProviders: 0,
+                      failures: [],
+                      restarting: [],
+                    });
+                    if (!(await installLocalUpdate(window.desktopBridge!, localUpdateVersion))) {
                       clearSavedUpdateEverythingResult();
                     }
                   },
@@ -783,9 +734,6 @@ function SidebarUpdateControl() {
     <>
       {manualVersion && state && !run ? (
         <ManualUpdateNotice version={manualVersion} channel={state.channel} />
-      ) : null}
-      {scheduledMachines.length > 0 ? (
-        <SidebarScheduledUpdates machines={scheduledMachines} />
       ) : null}
       {control}
       {confirmDialog}

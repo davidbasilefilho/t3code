@@ -177,8 +177,8 @@ function SwitchPlan({
                 }
                 return downloadedVersion;
               },
-              installLocal: (reportError, version, promisedToWait) =>
-                installLocalUpdate(bridge, version, reportError, promisedToWait),
+              installLocal: (reportError, version) =>
+                installLocalUpdate(bridge, version, reportError),
             },
       ),
     );
