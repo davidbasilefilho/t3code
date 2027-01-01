@@ -1143,21 +1143,21 @@ const layerBase: Layer.Layer<
             input.skipUnchangedNode,
             input.decoded,
           );
-          let projections = yield* projectionStore.prepareProgress(
+          const projections = yield* projectionStore.prepareProgress(
             event,
             insert.payloadJson,
             position?.ordinal,
           );
-          if (insert.deleteReplaced !== undefined) {
-            projections = [...projections, insert.deleteReplaced];
-          }
           return yield* coordinator.barrier(
             writeProgress({
               event,
               prefix: position?.writes ?? [],
               insert: insert.statement,
               payloadLength: insert.payloadJson.length,
-              projections,
+              projections:
+                insert.deleteReplaced === undefined
+                  ? projections
+                  : [...projections, insert.deleteReplaced],
             }),
             [event.threadId],
           );
