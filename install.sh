@@ -1,5 +1,5 @@
 #!/bin/bash
-# Links t3code-fork from this checkout, starts its timers and its update server, and turns on the check before each push of the fork.
+# Links t3code-fork from this checkout, starts its timer (the one that installs by itself stays off) and its update server, and turns on the check before each push of the fork.
 set -euo pipefail
 here=$(dirname "$(readlink -f "$0")")
 units=${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user
@@ -20,7 +20,7 @@ for scope in app-Hyprland-t3code- app-com.t3tools.T3Code-; do
 done
 systemctl --user daemon-reload
 mkdir -p "$HOME/.local/share/t3code-fork/feed"
-systemctl --user enable --now t3code-fork.timer t3code-fork-idle.timer t3code-fork-feed.service
+systemctl --user enable --now t3code-fork.timer t3code-fork-feed.service
 # In the shared config, so it holds in every worktree and beside the hooks of the original.
 git -C "$here" config set hook.takeover.command "$here/pre-push"
 git -C "$here" config set hook.takeover.event pre-push
