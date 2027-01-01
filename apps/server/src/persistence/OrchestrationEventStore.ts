@@ -782,7 +782,12 @@ const makeEventStore = Effect.gen(function* () {
       for (const [i, event] of events.entries()) {
         const insert = yield* prepareInsert(event, commandId, prompts, ordinals?.[i]);
         if (insert === undefined) return undefined;
-        inserts.push(insert);
+        if (commandId === undefined && logsToolItemForWire(event)) {
+          const { payload } = yield* encodeV2EventJson(event);
+          inserts.push({ ...insert, payloadJson: yield* encodeJson(payload) });
+        } else {
+          inserts.push(insert);
+        }
       }
       return {
         inserts,
