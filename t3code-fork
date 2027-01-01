@@ -28,6 +28,7 @@ repo=$HOME/dev/t3code
 tool=$(dirname "$(readlink -f "$0")")
 export GIT_TERMINAL_PROMPT=0
 me=davidbasilefilho
+sync_ref=${T3CODE_FORK_SYNC_REF:-refs/heads/fork/sync}
 g() { git -C "$repo" "$@"; }
 
 # What only serves the company behind the original: its CI, releases, stores, previews and paid review bots. My branches
@@ -45,20 +46,24 @@ commit_step() {
   local tree=$1 parent=$2 branch=$3 first subject
   first=$(g rev-list --reverse --no-merges "$4..$branch" --not refs/remotes/upstream/main | sed -n 1p)
   first=${first:-$(g rev-parse "$branch")}
-  subject=$(g show refs/heads/fork/sync:titles 2>/dev/null | sed -n "s|^$branch ||p") || :
+  subject=$(g show "$sync_ref:titles" 2>/dev/null | sed -n "s|^$branch ||p") || :
   subject=${subject:-$(g show -s --format=%s "$first")}
   GIT_AUTHOR_NAME=$(g show -s --format=%an "$first") GIT_AUTHOR_EMAIL=$(g show -s --format=%ae "$first") \
     GIT_AUTHOR_DATE=$(g show -s --format=%aI "$first") GIT_COMMITTER_DATE=$(g show -s --format=%cI "$branch") \
     git -C "$repo" -c commit.gpgsign=false commit-tree "$tree" -p "$parent" -m "$subject" -m "From $branch"
 }
 
-# Catalogs of translations merge by entry, here and in any work tree where a patch is fitted by hand.
+# Catalogs of translations merge by entry, and agentContextBudget.json merges by byte delta,
+# here and in any work tree where a patch is fitted by hand.
 merge_by_entry() {
-  local attributes line='**/i18n/translations/*.json merge=translations'
+  local attributes line
   g config merge.translations.driver "'$tool/merge-translations' %O %A %B"
+  g config merge.context-budget.driver "'$tool/merge-context-budget' %O %A %B"
   attributes=$(g rev-parse --path-format=absolute --git-path info/attributes)
   mkdir -p "$(dirname "$attributes")"
-  grep -qxF -- "$line" "$attributes" 2>/dev/null || echo "$line" >>"$attributes"
+  for line in '**/i18n/translations/*.json merge=translations' 'apps/server/src/provider/agentContextBudget.json merge=context-budget'; do
+    grep -qxF -- "$line" "$attributes" 2>/dev/null || echo "$line" >>"$attributes"
+  done
 }
 
 # prune <commit>: prints the commit's tree without the company's files.
@@ -89,7 +94,7 @@ taken() {
     done <<<"$my_merged"
   fi
   [[ -z $number || -z $(g log -1 --format=%h -F --grep="(#$number)" "$2..$3") ]] || return 0
-  commit=$(g show refs/heads/fork/sync:solved 2>/dev/null | awk -v branch="$1" '$1 == branch { print $2; exit }')
+  commit=$(g show "$sync_ref:solved" 2>/dev/null | awk -v branch="$1" '$1 == branch { print $2; exit }')
   [[ -n $commit ]] && g merge-base --is-ancestor "$commit" "$3" 2>/dev/null
 }
 
@@ -99,7 +104,7 @@ added() {
 }
 
 compose() {
-  local channel=$1 up now base from branch below tree last result version in=() out=() merged=() partly=()
+  local channel=$1 up now base orig_base explicit_base from branch below tree last result version in=() out=() merged=() partly=()
   up=$(g rev-parse "refs/heads/$channel")
   now=$up
   while read -r branch; do
@@ -109,9 +114,25 @@ compose() {
       continue
     fi
     # A patch made on top of another one of mine adds only its own part.
+    orig_base=$base
     for below in "${in[@]}" "${merged[@]}"; do
-      ! g merge-base --is-ancestor "$below" "$branch" || base=$below
+      ! g merge-base --is-ancestor "$below" "$branch" || orig_base=$below
     done
+    # Unstacked patches keep their old ancestry to avoid rewriting published history; `bases` names
+    # their real base (`none` for the original, or the single branch they still build on).
+    explicit_base=$(g show "$sync_ref:bases" 2>/dev/null | awk -v b="$branch" '$1 == b { print $2; exit }') || explicit_base=
+    if [[ -n $explicit_base ]]; then
+      if [[ $explicit_base != none ]]; then
+        if printf '%s\n' "${in[@]}" "${merged[@]}" | grep -qxF -- "$explicit_base"; then
+          base=$explicit_base
+        else
+          out+=("$branch")
+          continue
+        fi
+      fi
+    else
+      base=$orig_base
+    fi
     # That one may be older than the nightly this patch was fitted to, and what the original changed in between is not the
     # patch's. A clash already solved in the patch would come back.
     from=$(g merge-tree --write-tree --no-messages "$base" "$(base_of "$branch")" 2>/dev/null) || from=$base
@@ -122,7 +143,7 @@ compose() {
       fi
       # Much of it already there means the original probably solved the same problem another way.
       (($(added "$now" "$tree") * 3 > $(added "$from" "$branch") * 2)) || partly+=("$branch")
-      now=$(commit_step "$tree" "$now" "$branch" "$base")
+      now=$(commit_step "$tree" "$now" "$branch" "$orig_base")
       in+=("$branch")
     else
       out+=("$branch")

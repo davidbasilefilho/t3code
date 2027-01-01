@@ -1,0 +1,39 @@
+#!/usr/bin/env python3
+"""Merges agentContextBudget.json by adding each side's delta: merge-context-budget <base> <ours> <theirs>.
+
+Every upstream prompt or schema edit changes these byte counts, clashing with any patch that adds a
+prompt line or MCP field. Adding the patch's byte delta onto the newer base keeps the budget exact.
+"""
+import json
+import sys
+
+
+def read(path):
+    with open(path, encoding="utf-8") as handle:
+        data = json.load(handle)
+    if not isinstance(data, dict) or not all(
+        isinstance(k, str) and type(v) is int for k, v in data.items()
+    ):
+        sys.exit(1)
+    return data
+
+
+base, ours, theirs = (read(path) for path in sys.argv[1:4])
+merged = dict(ours)
+for key, value in theirs.items():
+    if key not in base:
+        if key in ours and ours[key] != value:
+            sys.exit(1)
+        merged[key] = value
+    elif key in ours:
+        merged[key] = ours[key] + (value - base[key])
+    elif value != base[key]:
+        sys.exit(1)
+for key in base:
+    if key not in theirs and key in ours:
+        if ours[key] != base[key]:
+            sys.exit(1)
+        del merged[key]
+
+with open(sys.argv[2], "w", encoding="utf-8") as out:
+    out.write(json.dumps(merged, indent=2) + "\n")

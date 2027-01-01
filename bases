@@ -1,0 +1,14 @@
+# Explicit stack base for branches unstacked without rewriting published history: "<branch> <none|mine/...>".
+# "none" composes the branch directly on the original; another branch composes only the diff above that branch.
+mine/54-session-ready-while-typing none
+mine/60-tool-output-stored-once none
+mine/61-replaced-events mine/60-tool-output-stored-once
+mine/65-agents-survive-restart mine/51-careful-restart
+mine/68-safe-stop mine/65-agents-survive-restart
+mine/72-lighter-beside-a-game none
+mine/74-commands-survive-restart mine/65-agents-survive-restart
+mine/81-swap-while-typing mine/54-session-ready-while-typing
+mine/82-suggestions-that-add none
+mine/83-restart-does-not-repeat mine/74-commands-survive-restart
+mine/85-gather-writes mine/72-lighter-beside-a-game
+mine/88-clear-move-notice none

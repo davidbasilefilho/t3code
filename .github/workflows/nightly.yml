@@ -14,7 +14,7 @@ on:
         type: boolean
   push:
     branches: [fork/sync]
-    paths: [t3code-fork, merge-translations, solved, titles, .github/workflows/nightly.yml]
+    paths: [t3code-fork, merge-translations, merge-context-budget, solved, bases, titles, .github/workflows/nightly.yml]
 
 permissions:
   contents: read

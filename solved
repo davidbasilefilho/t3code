@@ -1,4 +1,8 @@
 # Patches the original made needless in another way than by merging their pull request: "<branch> <its commit>".
 # A channel that holds the commit goes without the patch.
+mine/37-pr63048 0c059058067ea3d0fe91d0e02e48e39d6f344ab4
 mine/48-imported-context-size 7be602bad22b39d7d125075aac50c5210c8724fd
+mine/52-message-mid-batch cfc350d0f833bf66f3db26ce21ed3dea0d98cc51
+mine/53-message-while-thinking cfc350d0f833bf66f3db26ce21ed3dea0d98cc51
+mine/67-child-thread-in-another-project f43e8aa5c9bae1ea7aca192f5253cf602f20a91b
 mine/80-read-message-not-sent-again a72ec0334a3e293f0c3cb3821fb7f8b5a3310d3b
