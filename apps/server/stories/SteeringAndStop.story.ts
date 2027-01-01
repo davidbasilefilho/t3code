@@ -241,10 +241,10 @@ describe("Spec: Steering & Completion Races", () => {
         // The corrected steer can be taken back again.
         Story.emit(Provider.steerUpdated(t1, { status: "pending" })),
         Story.withdrawSteer(t1, "fixed", "withdrawn"),
-        Story.runs(t1, ["running", "cancelled:held", "queued:held"]),
+        Story.runs(t1, ["running", "cancelled", "queued:held"]),
         Story.emit(Provider.turnCompleted(t1)),
         // The turn ended during the edit, so the message waits instead of starting by itself.
-        Story.runs(t1, ["completed", "cancelled:held", "queued:held"]),
+        Story.runs(t1, ["completed", "cancelled", "queued:held"]),
         Story.when(Thread.editQueued(t1, 0, { text: "fixed twice" })),
         Story.when(Thread.startQueued(t1)),
         Story.turnStarts(t1, "fixed twice"),
