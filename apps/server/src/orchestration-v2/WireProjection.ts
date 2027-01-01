@@ -485,7 +485,7 @@ function projectTurnItemForWireBase(item: OrchestrationV2TurnItem): Orchestratio
     case "command_execution": {
       const { output, savedOutputPath: _savedOutputPath, ...projected } = item;
       // A successful search can print "ENOENT" or "exit code 2", so output text
-      // decides only when the provider reported no exit code.
+      // decides only when the provider reported neither an exit code nor a result.
       const failed = commandIndicatesFailure(item);
       return {
         ...projected,
@@ -747,18 +747,6 @@ export function projectDomainEventForWire(
       : event.type === "checkpoint.captured"
         ? { ...event, payload: projectRewindCheckpoint(event.payload) }
         : event;
-}
-
-/**
- * True when the event log keeps the client's form of a tool call: its item row holds the output,
- * replay sends clients this form, and projecting it again changes nothing.
- */
-export function logsToolItemForWire(event: OrchestrationV2DomainEvent): boolean {
-  return (
-    event.type === "turn-item.updated" &&
-    (event.payload.type === "command_execution" || event.payload.type === "dynamic_tool") &&
-    event.payload.output !== undefined
-  );
 }
 
 // Keyed on the stored event PubSub hands every subscriber, so all of them share one projection
