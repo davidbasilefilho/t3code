@@ -1076,6 +1076,17 @@ const layerBase: Layer.Layer<
     // Only join writes already waiting for SQLite. A large group wakes every
     // producer in the same event loop turn, delaying interactive commands.
     const writeProgress = Effect.fnUntraced(function* (write: ProgressWrite) {
+      const batch = yield* CurrentProviderBatch;
+      if (batch !== undefined) {
+        // The provider batch owns the transaction, the high-water mark and the publication.
+        const committed = (yield* executeProgress(sql.batch, [write]))[0];
+        if (committed !== undefined) {
+          batch.projection.projectedSequence = committed.sequence;
+          batch.publish.push(publishStoredEvents([committed], []));
+          return [committed];
+        }
+        return [];
+      }
       let group = waiting;
       if (!group || group.writes.length >= 16 || group.length + write.payloadLength > 256 * 1024) {
         group = { writes: [], length: 0, done: Deferred.makeUnsafe() };
@@ -1151,24 +1162,20 @@ const layerBase: Layer.Layer<
             insert.payloadJson,
             position?.ordinal,
           );
-          const progressWrite: ProgressWrite = {
-            event,
-            prefix: position?.writes ?? [],
-            insert: insert.statement,
-            payloadLength: insert.payloadJson.length,
-            projections,
-          };
-          if (batch === undefined) {
-            return yield* coordinator.barrier(writeProgress(progressWrite), [event.threadId]);
-          }
-          // The provider batch owns the transaction, the high-water mark and the publication.
-          const committed = (yield* executeProgress(sql.batch, [progressWrite]))[0];
-          if (committed !== undefined) {
-            batch.projection.projectedSequence = committed.sequence;
-            batch.publish.push(publishStoredEvents([committed], []));
-            return [committed];
-          }
-          return [];
+          const runProgress =
+            batch === undefined
+              ? coordinator.barrier
+              : <A, E, R>(effect: Effect.Effect<A, E, R>) => effect;
+          return yield* runProgress(
+            writeProgress({
+              event,
+              prefix: position?.writes ?? [],
+              insert: insert.statement,
+              payloadLength: insert.payloadJson.length,
+              projections,
+            }),
+            [event.threadId],
+          );
         }
       }
       if (
