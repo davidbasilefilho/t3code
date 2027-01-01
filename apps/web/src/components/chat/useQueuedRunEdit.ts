@@ -4,7 +4,6 @@ import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 
 import { useAtomValue } from "@effect/atom-react";
 import {
-  makeQueuedRunEditStore,
   makeQueuedRunsAtom,
   queuedRunEditBlockedReason,
   withoutRemovedScreenshots,
@@ -29,7 +28,6 @@ import type {
   ComposerContextRecord,
   EnvironmentContextRecord,
   ResponseContextRecord,
-  OrchestrationMessageContext,
   ThreadContextRecord,
 } from "@t3tools/contracts/composerContext";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
@@ -78,6 +76,7 @@ import {
   threadEnvironment,
 } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
+import { useSendQueuedRun } from "./useSendQueuedRun";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import type { ChatComposerHandle } from "./ChatComposer";
 import {
@@ -94,34 +93,11 @@ import {
   isQueuedFileAttachment,
   prepareQueuedEditAttachments,
   recoverQueuedMessageEdit,
-  type HydratedQueuedEditContext,
+  queuedRunEdits,
+  type EditingQueuedRun,
 } from "./queuedMessageEdit";
 import type { EditQueuedRunRequest } from "./QueuedRunsControl";
 import type { QueuedMessageStashMove } from "./useComposerStash";
-
-interface EditingQueuedRun {
-  readonly threadId: ThreadId;
-  readonly runId: RunId;
-  readonly messageId: MessageId;
-  readonly originalText: string;
-  readonly originalModelSelection?: ModelSelection;
-  readonly followsThreadSelection: boolean;
-  /** A steer taken back from the agent: saving it sends it again. */
-  readonly sendsOnSave: boolean;
-  readonly originalAttachments: ReadonlyArray<ChatAttachment>;
-  readonly existingAttachments: ReadonlyArray<ChatAttachment>;
-  readonly context?: OrchestrationMessageContext | undefined;
-  readonly originalReplyContextId?: ResponseContextRecord["contextId"] | undefined;
-  readonly originalContextRecords: ReadonlyArray<ComposerContextRecord>;
-  readonly originalPreviewAnnotations: HydratedQueuedEditContext["originalPreviewAnnotations"];
-  readonly lossyAnnotationIds: HydratedQueuedEditContext["lossyAnnotationIds"];
-}
-
-// Keyed by the route thread, so an edit survives navigating away and back.
-const queuedRunEdits = makeQueuedRunEditStore<EditingQueuedRun>({
-  registry: appAtomRegistry,
-  label: "web-queued-run-edits",
-});
 
 interface QueuedRunEditContent {
   readonly modelSelection: ModelSelection;
@@ -296,7 +272,7 @@ export function useQueuedRunEdit(input: {
     composerRef,
   } = input;
   const editQueuedRunCommand = useEditQueuedRunCommand();
-  const promoteQueuedRun = useAtomCommand(threadEnvironment.promoteQueuedRun);
+  const sendQueuedRun = useSendQueuedRun();
   const cancelQueuedRun = useAtomCommand(threadEnvironment.cancelQueuedRun);
   const resumeQueue = useAtomCommand(threadEnvironment.resumeThreadQueue);
   const withdrawSteer = useAtomCommand(orchestrationEnvironment.withdrawSteer);
@@ -401,7 +377,8 @@ export function useQueuedRunEdit(input: {
       (queuedRunEdits.get(editKey) !== null || !composerDraftHasUserContent(savedDraft))
     )
       return;
-    if (editing !== null && editing.runId !== request.runId) clearEditDraft(editing.runId);
+    // Only Save or Cancel ends an edit; opening another would drop what was typed.
+    if (editing !== null && editing.runId !== request.runId) return;
     const sentText = stripAttachmentOnlyBootstrapPrompt(request.text);
     const message = serverProjection?.messages.find((message) => message.id === request.messageId);
     const context = message?.context;
@@ -713,17 +690,19 @@ export function useQueuedRunEdit(input: {
       workflow.canPromoteToSteer &&
       (!queued.startsOwnTurn || workflow.promoteSkipsCompaction);
     if (!steers && !edited.sendsOnSave) return;
-    const result =
-      steers && workflow.activeRun !== null
-        ? await promoteQueuedRun({
-            environmentId,
-            input: { threadId, queuedRunId: runId, targetRunId: workflow.activeRun.id },
-          })
-        : await resumeQueue({
-            environmentId,
-            // A turn that takes no steers now leaves the message next in the queue.
-            input: workflow.canSendNow ? { threadId, runId } : { threadId },
-          });
+    if (steers && workflow.activeRun !== null) {
+      await sendQueuedRun(environmentId, threadId, runId, workflow.activeRun);
+      return;
+    }
+    if (workflow.canSendNow) {
+      await sendQueuedRun(environmentId, threadId, runId, null);
+      return;
+    }
+    const result = await resumeQueue({
+      environmentId,
+      // A turn that takes no steers now leaves the message next in the queue.
+      input: { threadId },
+    });
     if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
       toastManager.add({
         type: "error",
