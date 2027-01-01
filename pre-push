@@ -11,7 +11,7 @@ owner=davidbasilefilho
 while read -r _ _ ref _; do
   branch=${ref#refs/heads/}
   # Written by the sync alone, and never the branch of a pull request.
-  case $branch in main | stable | nightly | patched/* | holyagent/* | refs/*) continue ;; esac
+  case $branch in main | stable | nightly | patched/* | fork/* | holyagent/* | refs/*) continue ;; esac
 
   if ! found=$(gh pr list -R "$original" --state open --head "$branch" --json number,labels,headRepositoryOwner --jq \
     ".[] | select(.headRepositoryOwner.login == \"$owner\") | (.labels | map(.name | select(startswith(\"takeover\"))) | join(\", \")) as \$labels

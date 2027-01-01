@@ -60,29 +60,26 @@ jobs:
           "$GITHUB_WORKSPACE/t3code-fork" sync 2>&1 | tee -a "$GITHUB_STEP_SUMMARY"
           echo "commit=$(git rev-parse patched/nightly)" >> "$GITHUB_OUTPUT"
           echo "left=$(git log -1 --format=%B patched/nightly | sed -n 's/^Left out by a conflict: //p')" >> "$GITHUB_OUTPUT"
+          echo "held=$(git show fork/state:hold.json 2>/dev/null | jq -r '.held // false' || echo false)" >> "$GITHUB_OUTPUT"
 
       # The commit's status says what happened to it, so a version is tested once, and again only when that was cut short.
+      # A conflict holds patched/nightly at the newest fitting nightly and never fails the run or commit status.
       - name: Needs a build
         id: build
         env:
           COMMIT: ${{ steps.compose.outputs.commit }}
           LEFT: ${{ steps.compose.outputs.left }}
+          HELD: ${{ steps.compose.outputs.held }}
           AGAIN: ${{ inputs.again }}
         run: |
+          if [[ $LEFT != none ]]; then
+            echo "No recent nightly fitted every patch; holding back without failing the run." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
           state=$(gh api "repos/$GITHUB_REPOSITORY/commits/$COMMIT/status" -q '.statuses[0].state // "none"')
           if [[ $AGAIN != true && $state != none && $state != error ]]; then exit 0; fi
-          status() {
-            # GitHub refuses a description over 140 characters.
-            gh api "repos/$GITHUB_REPOSITORY/statuses/$COMMIT" -f context=nightly -f "state=$1" -f "description=${2:0:140}" \
-              -f "target_url=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" > /dev/null
-          }
-          # My PC never installs a version without one of the patches, so there is nothing to build.
-          if [[ $LEFT != none ]]; then
-            status failure "Left out by a conflict: $LEFT"
-            echo "::error title=Left out by a conflict::$LEFT"
-            exit 1
-          fi
-          status pending 'Tests and build'
+          gh api "repos/$GITHUB_REPOSITORY/statuses/$COMMIT" -f context=nightly -f state=pending -f description='Tests and build' \
+            -f "target_url=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" > /dev/null
           echo 'build=true' >> "$GITHUB_OUTPUT"
 
   checks:
@@ -131,7 +128,10 @@ jobs:
 
       - name: Tests of the files the patches change
         if: ${{ !cancelled() }}
-        run: xargs -a "$RUNNER_TEMP/tests" vp test run
+        run: |
+          # Ubuntu 24.04 restricts unprivileged user namespaces via AppArmor, breaking Cursor SDK sandbox tests.
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+          xargs -a "$RUNNER_TEMP/tests" vp test run
 
       # A new nightly or a new Claude Code can break this without breaking a test: the real CLI works on while the server
       # is replaced under it. The model is a fake one on the same machine.

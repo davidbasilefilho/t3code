@@ -103,19 +103,22 @@ added() {
   g diff --numstat "$1" "$2" | awk '{ lines += $1 } END { print lines + 0 }'
 }
 
-compose() {
-  local channel=$1 up now base orig_base explicit_base from branch below tree last result version in=() out=() merged=() partly=()
-  up=$(g rev-parse "refs/heads/$channel")
+try_compose() {
+  local up=$1 now base orig_base explicit_base from branch below tree
+  composed_in=()
+  composed_out=()
+  composed_merged=()
+  composed_partly=()
   now=$up
   while read -r branch; do
     base=$(base_of "$branch")
     if taken "$branch" "$base" "$up"; then
-      merged+=("$branch")
+      composed_merged+=("$branch")
       continue
     fi
     # A patch made on top of another one of mine adds only its own part.
     orig_base=$base
-    for below in "${in[@]}" "${merged[@]}"; do
+    for below in "${composed_in[@]}" "${composed_merged[@]}"; do
       ! g merge-base --is-ancestor "$below" "$branch" || orig_base=$below
     done
     # Unstacked patches keep their old ancestry to avoid rewriting published history; `bases` names
@@ -123,10 +126,10 @@ compose() {
     explicit_base=$(g show "$sync_ref:bases" 2>/dev/null | awk -v b="$branch" '$1 == b { print $2; exit }') || explicit_base=
     if [[ -n $explicit_base ]]; then
       if [[ $explicit_base != none ]]; then
-        if printf '%s\n' "${in[@]}" "${merged[@]}" | grep -qxF -- "$explicit_base"; then
+        if printf '%s\n' "${composed_in[@]}" "${composed_merged[@]}" | grep -qxF -- "$explicit_base"; then
           base=$explicit_base
         else
-          out+=("$branch")
+          composed_out+=("$branch")
           continue
         fi
       fi
@@ -138,42 +141,136 @@ compose() {
     from=$(g merge-tree --write-tree --no-messages "$base" "$(base_of "$branch")" 2>/dev/null) || from=$base
     if tree=$(g merge-tree --write-tree --no-messages --merge-base="$from" "$now" "$branch" 2>/dev/null); then
       if [[ $tree == "$(g rev-parse "$now^{tree}")" ]]; then
-        merged+=("$branch")
+        composed_merged+=("$branch")
         continue
       fi
       # Much of it already there means the original probably solved the same problem another way.
-      (($(added "$now" "$tree") * 3 > $(added "$from" "$branch") * 2)) || partly+=("$branch")
+      (($(added "$now" "$tree") * 3 > $(added "$from" "$branch") * 2)) || composed_partly+=("$branch")
       now=$(commit_step "$tree" "$now" "$branch" "$orig_base")
-      in+=("$branch")
+      composed_in+=("$branch")
     else
-      out+=("$branch")
+      composed_out+=("$branch")
     fi
   done < <(g for-each-ref --sort=refname --format='%(refname:short)' refs/heads/mine/)
-  tree=$(prune "$now")
-  now=$(GIT_COMMITTER_DATE=$(g show -s --format=%cI "$now") GIT_AUTHOR_DATE=$(g show -s --format=%cI "$now") \
-    git -C "$repo" -c commit.gpgsign=false commit-tree "$tree" -p "$now" -m "chore: leave out the original's CI, releases and review bots")
+  composed_now=$now
+}
+
+# write_hold_state <held> <latest_ver> <latest_commit> <built_ver> [left_out...]:
+# keeps the held-back status on fork/state (only committing when it changes), preserving `since` across
+# retries so the user is notified only once a hold lasts about a week.
+write_hold_state() {
+  local held=$1 latest_ver=$2 latest_commit=$3 built_ver=$4
+  shift 4
+  local prev= since= payload blob tree parent msg commit
+  prev=$(g show refs/heads/fork/state:hold.json 2>/dev/null) || prev=
+  if [[ $held == true ]]; then
+    if [[ -n $prev && $(jq -r '.held // false' <<<"$prev" 2>/dev/null) == true ]]; then
+      since=$(jq -r '.since // ""' <<<"$prev" 2>/dev/null)
+    fi
+    since=${since:-$(date -u +%Y-%m-%dT%H:%M:%SZ)}
+    payload=$(jq -n --arg since "$since" --arg latestVersion "$latest_ver" --arg latestCommit "$latest_commit" \
+      --arg builtVersion "$built_ver" --args '{held: true, since: $since, latestVersion: $latestVersion, latestCommit: $latestCommit, builtVersion: $builtVersion, leftOut: $ARGS.positional}' -- "$@")
+    msg="chore(sync): hold at $built_ver (conflict on $latest_ver)"
+  else
+    payload=$(jq -n --arg latestVersion "$latest_ver" --arg latestCommit "$latest_commit" --arg builtVersion "$built_ver" \
+      '{held: false, latestVersion: $latestVersion, latestCommit: $latestCommit, builtVersion: $builtVersion, leftOut: []}')
+    msg="chore(sync): clear hold at $built_ver"
+  fi
+  printf '%s\n' "$payload" >"$home/hold.json"
+  [[ $payload != "$prev" ]] || return 0
+  blob=$(printf '%s\n' "$payload" | g hash-object -w --stdin)
+  tree=$(printf '100644 blob %s\thold.json\n' "$blob" | g mktree)
+  parent=$(g rev-parse -q --verify refs/heads/fork/state) || parent=
+  commit=$(git -C "$repo" -c commit.gpgsign=false commit-tree "$tree" ${parent:+-p "$parent"} -m "$msg")
+  g update-ref refs/heads/fork/state "$commit"
+}
+
+# recent_nightlies: non-draft nightly tags, newest first.
+recent_nightlies() {
+  gh release list -R pingdotgg/t3code --limit 60 --json tagName,isDraft \
+    -q '.[] | select((.isDraft | not) and (.tagName | contains("-nightly."))) | .tagName' |
+    grep -E '^v[0-9.]+-nightly\.[0-9.]+$' | head -n 25
+}
+
+# resolve_tag <tag>: prints the commit of a tag on upstream/main, fetching it once if needed.
+resolve_tag() {
+  local tag=$1 commit
+  if ! commit=$(g rev-parse -q --verify "refs/tags/$tag^{commit}"); then
+    g fetch -q --no-tags upstream "+refs/tags/$tag:refs/t3code-fork/candidate" || return 1
+    commit=$(g rev-parse "refs/t3code-fork/candidate^{commit}")
+  fi
+  g merge-base --is-ancestor "$commit" refs/remotes/upstream/main || return 1
+  echo "$commit"
+}
+
+compose() {
+  local channel=$1 up latest_version fit_up= fit_version= cand_tag cand_commit tree now last result
+  local blocked_out=()
+  up=$(g rev-parse "refs/heads/$channel")
+  latest_version=$(cat "$home/$channel-version" 2>/dev/null) || latest_version=
+  printf '%s\n' "$latest_version" >"$home/$channel-tried-version"
+
+  try_compose "$up"
+  if ((${#composed_out[@]} == 0)); then
+    fit_up=$up
+    fit_version=$latest_version
+  else
+    blocked_out=("${composed_out[@]}")
+    echo "$channel: oficial $latest_version (${up:0:12}) teve conflito em: ${blocked_out[*]}" >&2
+    if [[ $channel == nightly ]]; then
+      while read -r cand_tag; do
+        [[ ${cand_tag#v} != "$latest_version" ]] || continue
+        cand_commit=$(resolve_tag "$cand_tag") || continue
+        try_compose "$cand_commit"
+        if ((${#composed_out[@]} == 0)); then
+          fit_up=$cand_commit
+          fit_version=${cand_tag#v}
+          break
+        fi
+      done < <(recent_nightlies)
+    fi
+  fi
+
+  if [[ -z $fit_up ]]; then
+    local kept_ver
+    kept_ver=$(g show -s --format=%B "refs/heads/patched/$channel" 2>/dev/null | sed -n 's/^Version: //p') || kept_ver=
+    echo "$channel: nenhuma nightly recente aplicou todos os patches; mantendo patched/$channel como estava (${kept_ver:-nenhuma})." >&2
+    [[ $channel != nightly ]] || write_hold_state true "$latest_version" "$up" "${kept_ver:-none}" "${blocked_out[@]}"
+    printf '%s\n' "${blocked_out[@]}" >"$home/$channel-left-out"
+    return 0
+  fi
+
+  tree=$(prune "$composed_now")
+  now=$(GIT_COMMITTER_DATE=$(g show -s --format=%cI "$composed_now") GIT_AUTHOR_DATE=$(g show -s --format=%cI "$composed_now") \
+    git -C "$repo" -c commit.gpgsign=false commit-tree "$tree" -p "$composed_now" -m "chore: leave out the original's CI, releases and review bots")
   last=$(g rev-parse -q --verify "refs/heads/patched/$channel") || last=
   if [[ -z $last ]]; then
     result=$now
-  # The same code with other patches named as left out is another version: the workflow reads them from the message.
-  elif [[ $(g rev-parse "$last^{tree}") == "$tree" ]] && g merge-base --is-ancestor "$up" "$last" &&
-    [[ $(g log -1 --format=%B "$last") == *"Left out by a conflict: ${out[*]:-none}"$'\n'* ]]; then
+  # The same tree on the same upstream commit with no patches left out needs no new commit or rebuild.
+  elif [[ $(g rev-parse "$last^{tree}") == "$tree" ]] &&
+    [[ $(g show -s --format=%B "$last" | sed -n 's/^Upstream: //p') == "$fit_up" ]] &&
+    [[ $(g log -1 --format=%B "$last") == *"Left out by a conflict: none"$'\n'* ]]; then
     result=$last
   else
-    # GitHub Actions names the app after it.
-    version=$(cat "$home/$channel-version" 2>/dev/null) || version=
-    # The last published version is a second parent, so patched/* only moves forward.
+    # The last published version is a second parent, so patched/* only moves forward even when holding back.
     result=$(git -C "$repo" -c commit.gpgsign=false commit-tree "$tree" -p "$now" -p "$last" \
-      -m "chore: apply the fork's patches to $channel ${up:0:12}" \
-      -m "Upstream: $up${version:+$'\n'Version: $version}"$'\n'"Left out by a conflict: ${out[*]:-none}"$'\n'"Merged by the original: ${merged[*]:-none}")
+      -m "chore: apply the fork's patches to $channel ${fit_up:0:12}" \
+      -m "Upstream: $fit_up${fit_version:+$'\n'Version: $fit_version}"$'\n'"Left out by a conflict: none"$'\n'"Merged by the original: ${composed_merged[*]:-none}")
   fi
   g update-ref "refs/heads/patched/$channel" "$result"
-  echo "$channel: oficial ${up:0:12}, com os patches ${result:0:12}" >&2
-  echo "  aplicados: ${in[*]:-nenhum}" >&2
-  echo "  já no original: ${merged[*]:-nenhum}" >&2
-  echo "  de fora (conflito): ${out[*]:-nenhum}" >&2
-  echo "  em parte já no original (rever, e pôr em solved): ${partly[*]:-nenhum}" >&2
-  printf '%s\n' "${out[@]}" >"$home/$channel-left-out"
+  printf '%s\n' "$fit_version" >"$home/$channel-version"
+  : >"$home/$channel-left-out"
+  if ((${#blocked_out[@]})); then
+    [[ $channel != nightly ]] || write_hold_state true "$latest_version" "$up" "$fit_version" "${blocked_out[@]}"
+    echo "$channel: mantida na última compatível $fit_version (${fit_up:0:12}), com os patches ${result:0:12}" >&2
+  else
+    [[ $channel != nightly ]] || write_hold_state false "$latest_version" "$up" "$fit_version"
+    echo "$channel: oficial ${fit_up:0:12}, com os patches ${result:0:12}" >&2
+  fi
+  echo "  aplicados: ${composed_in[*]:-nenhum}" >&2
+  echo "  já no original: ${composed_merged[*]:-nenhum}" >&2
+  echo "  de fora (conflito): ${blocked_out[*]:-nenhum}" >&2
+  echo "  em parte já no original (rever, e pôr em solved): ${composed_partly[*]:-nenhum}" >&2
 }
 
 # fetch_release <channel> <jq filter> <tag pattern>: points the channel at the commit of its latest published version.
@@ -216,8 +313,9 @@ follow_fork() {
         echo "$branch: aberta em uma pasta de trabalho, então continua na versão deste PC." >&2
     fi
   done < <(g for-each-ref --format='%(refname:lstrip=3)' refs/remotes/origin/mine/)
-  # Nothing of its own is in the composed branch, so when two PCs made it at once the published one counts.
+  # Nothing of its own is in the composed branch or sync state, so when two PCs made them at once the published one counts.
   g fetch -q . +refs/remotes/origin/patched/nightly:refs/heads/patched/nightly 2>/dev/null || :
+  g fetch -q . +refs/remotes/origin/fork/state:refs/heads/fork/state 2>/dev/null || :
   # Git puts new files in place of the old ones, so this run goes on with the script it began.
   [[ $(git -C "$tool" branch --show-current) != fork/sync ]] || ! g merge-base --is-ancestor fork/sync origin/fork/sync ||
     git -C "$tool" merge -q --ff-only origin/fork/sync || :
@@ -275,6 +373,13 @@ take() {
   left=$(sed -n 's/^Left out by a conflict: //p' <<<"$message")
   if [[ $left == none ]]; then left=; fi
   tr ' ' '\n' <<<"$left" >"$home/nightly-left-out"
+  if g show refs/remotes/origin/fork/state:hold.json >"$home/hold.json.tmp" 2>/dev/null; then
+    mv "$home/hold.json.tmp" "$home/hold.json"
+    jq -r '.latestVersion // empty' "$home/hold.json" >"$home/nightly-tried-version"
+  else
+    rm -f "$home/hold.json.tmp" "$home/hold.json"
+    cp "$home/nightly-version" "$home/nightly-tried-version"
+  fi
 }
 
 # tell <text>: a notification that waits for me. A normal one leaves the screen after 16 seconds.
@@ -454,10 +559,12 @@ save_data() {
 # ask: has GitHub follow a nightly as soon as it is out. Its own schedule is slow on purpose, because GitHub turns the workflows
 # of a fork off when they run a lot, and says so only on the Actions page: every setting still reads as on.
 ask() {
-  local latest answer
+  local latest tried answer
   latest=$(gh release list -R pingdotgg/t3code --limit 60 --json tagName,isDraft \
     -q '[.[] | select((.isDraft | not) and (.tagName | contains("-nightly."))) | .tagName][0] // ""') || return 0
-  newer "${latest#v}" "$(<"$home/nightly-version")" || return 0
+  tried=$(cat "$home/nightly-tried-version" 2>/dev/null)
+  tried=${tried:-$(cat "$home/nightly-version" 2>/dev/null)}
+  newer "${latest#v}" "$tried" || return 0
   [[ -z $(gh run list -R "$me/t3code" -w nightly.yml --limit 5 --json status -q '.[] | select(.status != "completed") | .status') ]] || return 0
   if answer=$(gh workflow run nightly.yml -R "$me/t3code" 2>&1); then
     rm -f "$home/actions-off"
@@ -470,12 +577,35 @@ ask() {
 # rebuilt <version>: whether it is the installed nightly, composed again since with other patches of mine.
 rebuilt() { [[ -n $1 && $1 == "$(version_of "$app")" ]] && echo yes; }
 
+# check_stuck: notifies once if the fork has been held back by conflicts for about a week.
+check_stuck() {
+  local held since since_ts now_ts built latest left
+  [[ -f $home/hold.json ]] || { rm -f "$home/stuck-notified"; return 0; }
+  held=$(jq -r '.held // false' "$home/hold.json" 2>/dev/null) || return 0
+  if [[ $held != true ]]; then
+    rm -f "$home/stuck-notified"
+    return 0
+  fi
+  since=$(jq -r '.since // ""' "$home/hold.json" 2>/dev/null)
+  [[ -n $since ]] || return 0
+  since_ts=$(date -d "$since" +%s 2>/dev/null) || return 0
+  now_ts=$(date +%s)
+  ((now_ts - since_ts >= 604800)) || return 0
+  [[ $(cat "$home/stuck-notified" 2>/dev/null) != "$since" ]] || return 0
+  built=$(jq -r '.builtVersion // "anterior"' "$home/hold.json")
+  latest=$(jq -r '.latestVersion // "nova"' "$home/hold.json")
+  left=$(jq -r '(.leftOut // []) | join(", ")' "$home/hold.json")
+  tell "O fork está parado na nightly $built há uma semana (conflito na $latest: $left)."
+  printf '%s\n' "$since" >"$home/stuck-notified"
+}
+
 # news: downloads the nightly `take` brought, once it passed its checks on GitHub, and offers it in the app, which shows it
 # until it is installed.
 news() {
   local file version left checks same=
   is_mine "$app" || return 0
   withdraw
+  check_stuck
   version=$(<"$home/nightly-version")
   file=$home/builds/$(<"$home/nightly-version")-$(g rev-parse --short=12 refs/heads/patched/nightly)/T3-Code.AppImage
   # Built but not on offer means the PC went down in between.
