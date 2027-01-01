@@ -7,6 +7,7 @@ import {
   getProviderOptionCurrentValue,
   isClaudeUltrathinkPrompt,
   serviceTierSpeed,
+  settleProviderOptionConflicts,
 } from "@t3tools/shared/model";
 import { REASONING_EFFORT_OPTION_IDS } from "./state/threadExecution.ts";
 import { mSource, msg } from "gt-i18n";
@@ -33,18 +34,21 @@ export function replaceDescriptorCurrentValue(
   descriptorId: string,
   currentValue: string | boolean | undefined,
 ): ReadonlyArray<ProviderOptionDescriptor> {
-  return descriptors.map((descriptor) =>
-    descriptor.id !== descriptorId
-      ? descriptor
-      : descriptor.type === "boolean"
-        ? {
-            ...descriptor,
-            ...(typeof currentValue === "boolean" ? { currentValue } : {}),
-          }
-        : {
-            ...descriptor,
-            ...(typeof currentValue === "string" ? { currentValue } : {}),
-          },
+  return settleProviderOptionConflicts(
+    descriptors.map((descriptor) =>
+      descriptor.id !== descriptorId
+        ? descriptor
+        : descriptor.type === "boolean"
+          ? {
+              ...descriptor,
+              ...(typeof currentValue === "boolean" ? { currentValue } : {}),
+            }
+          : {
+              ...descriptor,
+              ...(typeof currentValue === "string" ? { currentValue } : {}),
+            },
+    ),
+    [{ id: descriptorId }],
   );
 }
 
