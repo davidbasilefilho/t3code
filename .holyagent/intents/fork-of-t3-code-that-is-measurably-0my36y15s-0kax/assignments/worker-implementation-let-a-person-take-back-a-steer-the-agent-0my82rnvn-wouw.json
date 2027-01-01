@@ -1,0 +1,99 @@
+{
+  "id": "assignment-0my82rnvn-wouw",
+  "intentId": "intent-0my36y15s-0kax",
+  "intentRevision": 13,
+  "roleTask": "Worker.implementation",
+  "role": {
+    "name": "writer",
+    "kind": "writer",
+    "focus": "editing an unread steer"
+  },
+  "slug": "let-a-person-take-back-a-steer-the-agent",
+  "objective": "Let a person take back a steer the agent has not read yet and fix it in the composer, in the T3 Code fork. A steer sent while Claude runs a long command waits as \"Steer · waiting to be read\"; today it can only be waited for or killed with Stop. Cancelling it should bring its text and attachments back to the composer to be corrected. A draft already there must not be lost nor lead to a new menu; use something the design system already has.\n\nDesign chosen, reusing what exists: editing a queued message (apps/web/src/components/chat/useQueuedRunEdit.ts, packages/client-runtime queued-run-edit, \"queued-run.edit\" in Orchestrator.ts) already opens a message in the composer with its attachments and context while the thread's own draft is kept aside and comes back afterwards. So taking a steer back should turn it into a queued message on the server and open that same edit at once. The server already turns an unread steer into a queued run in requeueUnreadSteers (Orchestrator.ts); nothing is lost if the client disappears. Saving that edit with a plain Enter should steer again, since that is what the message was (steerSavedRun exists in the hook); the queue's own remove button covers dropping it. A turn that ends while the edit is open must not send the unedited text: find out what the queue does with an open edit today and hold this one if needed. If this design proves wrong in the code, say why and take the smallest alternative that keeps the draft safe.\n\nTaking it back from Claude: its control request cancel_async_message, which succeeds only while Claude has not dequeued the message. Once read, say so plainly and leave the steer where it is. Someone else built a version of this for the original: branch feat/withdraw-unread-steer in raymondmuller's fork (one commit, 66daccf161; its files have CRLF line ends, so diff it with -w --ignore-cr-at-eol against its merge base), and a fuller one as pull request 56525 of pingdotgg/t3code, whose description lists the races its review found (a request dropped halfway, a turn closing meanwhile, a turn settled twice, attachment budgets). Reuse what fits; the adapter is now ClaudeAdapter.ts. The original closed it only because it takes no unrequested features, but write this so a maintainer could merge it: small, conventional, read by the reviewers as native.\n\nOther agents than Claude: offer it where the steer can really be taken back, otherwise do not show the action. Place the button on the steer's own row beside the \"waiting to be read\" label, with the icon and wording the queue already uses for editing.\n\nClients: web and desktop now. The mobile app does not change; only make sure the shared code does not break it. Translate new text as AGENTS.md says (vp run i18n:generate / i18n:check), reusing existing strings where they fit.\n\nBased on the current nightly of the original. Read AGENTS.md, docs/internals/02_effect-services.md, 03_providers.md, 10_web-ui.md, 14_i18n.md and 15_testing.md first. For a real run without an account, scripts/prove-agent-holder.mjs starts a real server with the real Claude CLI and a fake API; check in a headless browser with an isolated home how it looks and works.",
+  "state": "Succeeded",
+  "scope": [],
+  "constraints": [],
+  "criteria": [
+    {
+      "text": "blocking:behavior:With the real Claude CLI and a fake API, taking back a steer during a running command means Claude never receives it, the turn goes on undisturbed, and the message is in the composer with its text and attachments",
+      "blocking": true,
+      "dimension": "behavior"
+    },
+    {
+      "text": "blocking:behavior:A draft already in the composer is intact after the edit is saved or closed",
+      "blocking": true,
+      "dimension": "behavior"
+    },
+    {
+      "text": "blocking:behavior:Saving sends the corrected text to the running turn; if the turn ended meanwhile, the message is still there and its unedited text is never sent by itself while the edit is open",
+      "blocking": true,
+      "dimension": "behavior"
+    },
+    {
+      "text": "blocking:behavior:A steer Claude has already read is left alone and the person is told",
+      "blocking": true,
+      "dimension": "behavior"
+    },
+    {
+      "text": "blocking:regressions:Focused tests of the changed files and vp run check on them pass; the i18n check passes",
+      "blocking": true,
+      "dimension": "behavior"
+    },
+    {
+      "text": "blocking:style:Screenshots of the row with the button and of the composer during the edit, light and dark, with their paths in the report",
+      "blocking": true,
+      "dimension": "behavior"
+    }
+  ],
+  "evidence": [],
+  "ownershipPaths": [
+    "apps",
+    "packages",
+    "docs"
+  ],
+  "dependencies": [],
+  "independentFrom": [],
+  "specialist": {
+    "agentId": "thread:delegated-task:command%3Amcp%3A12e27945-43c8-4d99-a303-d9f1f750fb92%3Adelegate-task%3Ae06bd3d2-5660-463d-88f0-4c6c419dcdfb",
+    "model": "opus",
+    "effort": "low",
+    "tier": "default",
+    "kind": "writer",
+    "dispatchedTier": "default",
+    "startedAt": "2026-12-29T02:16:28.835Z",
+    "finishedAt": "2026-12-29T02:55:33.080Z"
+  },
+  "result": "The steer edit is finished and proven with the real Claude CLI. Nothing is committed, and nothing I started is still running.\n\nA steer still marked \"waiting to be read\" now has a pencil button. It takes the message out of Claude's queue, holds it in T3's queue, and opens it in the composer with its text and attachments. Saving steers again. Closing the edit leaves the message next in the queue. If Claude already read it, a notice says so and the steer stays as it was.\n\nresult: completed\n\nchanged: 42 files, all uncommitted in the work tree.\n- **Contracts and client-runtime:** the new `orchestration.withdrawSteer` call, its permission, and the turn capability `canWithdrawUnreadSteer`.\n- **provider-core:** an optional `withdrawSteer` on the provider session.\n- **Server:** the Claude adapter, the orchestrator (withdraw and hold), the thread management service, and the ws, auth and instrumentation entries.\n- **Web:** the timeline row button, `useQueuedRunEdit`, the composer's submit label, `ChatView`, and 4 new strings in 11 languages.\n- **Tests:** two story tests plus a small story helper, and one Claude adapter test.\n- **Docs:** two sentences in `docs/user/providers-claude.md`.\n\nchecks:\n- `vp run check:changed` (whole workspace): stopped at your request. Every step it had printed was finished, but I have no exit code.\n  - Passed: format, knip, i18n, graphql, HTML preview and astro check.\n  - Failed: `vp check`, with 16 errors, none in a file I changed.\n  - After that run I only reworded one docs sentence; `vp fmt --check` on that file: exit 0.\n- `vp run check <changed files>`: no result. I stopped it at about 6.8 GB of memory. The run above had already covered the same files.\n- `vp test run stories/SteeringAndStop.story.ts src/orchestration-v2/Adapters/ClaudeAdapter.test.ts -t steer`: exit 0, 79 passed.\n- `vp test run` on `RpcAuthorization.test.ts`: exit 0, 29 passed.\n- `vp test run` on client-runtime `queuedRunEdit.test.ts` and `threadWorkflows.test.ts`: exit 0, 31 passed.\n- `vp test run` on mobile `queued-run-edit.test.ts`: exit 0, 8 passed.\n- Browser tests `useQueuedRunEdit`: exit 0, 22 passed. `ComposerPrimaryActions` and `QueuedRunsControl`: exit 0, 12 passed.\n- Browser test `MessagesTimeline`: exit 1, 58 passed and 1 failed. The failing test expects the English number format \"113,402\"; run alone with an English locale it passes (exit 0).\n- `node prove-edit-steer.mjs` (real server, real Claude CLI, fake API, headless Chrome, isolated home): exit 0, all 18 checks passed.\n- Not run: the full test suite, the rest of `ClaudeAdapter.test.ts`, and the React Compiler coverage tests. These are left to CI.\n\nblockers: none\n\nquestions: none\n\nnotes:\n- **The 16 errors:** they are in files outside this change, such as `SpawnWorker.test.ts`, `terminal/Manager.ts` and `useDraftGitMenu.ts`. Most are unused lint-disable comments. I did not run the unmodified base to confirm they were there before.\n- **Claude only:** other providers show no button. It is also limited to the user's own steers, not scheduled, agent or guest messages.\n- **Turn ended during the edit:** saving sends the corrected text as a new turn. Closing leaves the message held in the queue, to send or remove.\n- **Page reload during an edit:** the edit reopens with its draft but no longer knows it was a steer. Saving then only updates the held message, and the user has to press Send now. I read this in the code and did not run it.\n- **Another client:** a queued send from another client releases every hold on the thread, including this one. That is how the queue already worked, also read in the code only.\n- **Proof setup:** `CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1` was set, because T3 otherwise moves a running command to the background after about 3 seconds and Claude reads the steer. In normal use the button is therefore often visible only briefly.\n- **\"Already read\" case:** I made it happen by delaying the server's messages to the page, so the button was still showing after Claude had read the steer.\n- **Desktop and mobile:** desktop uses the same web code, and I did not open the Electron app. No mobile app file was changed.\n- **Browser tests:** Playwright's expected browser version is not installed, so I pointed the tests at the cached one through a temporary folder, now removed.\n- **Before and after:** the new tests call something that did not exist before, so there is no \"failed before\" run.\n\nevidence:\n1: The proof shows Claude's API never received the first text, the command finished undisturbed in the same turn, and the text and image were in the composer. \n2: An unsent draft was intact after saving during the turn, after saving once the turn had ended, after closing the edit, and after the \"already read\" notice (same log).\n3: The corrected text and image reached the running turn. With the edit open, nothing was sent in the 6 seconds after the turn ended and the message stayed held; saving then sent only the corrected text. The story test covers the same path.\n4: The notice \"The agent already read this message\" appeared, and the steer stayed in place and was sent once. Screenshot: `already-read-light.png`. The adapter and story tests also cover it.\n5: Focused tests pass, apart from the one locale-dependent test above. The workspace check reported nothing in the changed files, and i18n passed.\n6: The row with the button is `row-light.png` and `row-dark.png`, and the composer during the edit is `edit-light.png` and `edit-dark.png`. Also there, each in light and dark: `resteered`, `edit-after-turn`, `closed` and `already-read`.\n",
+  "acceptance": {
+    "revision": 13,
+    "rationale": "Diff read whole, 18 real-CLI checks and screenshots seen, committed as mine/84 and composed with the other patches",
+    "criteria": [
+      {
+        "criterion": "blocking:behavior:With the real Claude CLI and a fake API, taking back a steer during a running command means Claude never receives it, the turn goes on undisturbed, and the message is in the composer with its text and attachments",
+        "support": "The proof shows Claude's API never received the first text, the command finished undisturbed in the same turn, and the text and image were in the composer. "
+      },
+      {
+        "criterion": "blocking:behavior:A draft already in the composer is intact after the edit is saved or closed",
+        "support": "An unsent draft was intact after saving during the turn, after saving once the turn had ended, after closing the edit, and after the \"already read\" notice (same log)."
+      },
+      {
+        "criterion": "blocking:behavior:Saving sends the corrected text to the running turn; if the turn ended meanwhile, the message is still there and its unedited text is never sent by itself while the edit is open",
+        "support": "The corrected text and image reached the running turn. With the edit open, nothing was sent in the 6 seconds after the turn ended and the message stayed held; saving then sent only the corrected text. The story test covers the same path."
+      },
+      {
+        "criterion": "blocking:behavior:A steer Claude has already read is left alone and the person is told",
+        "support": "The notice \"The agent already read this message\" appeared, and the steer stayed in place and was sent once. Screenshot: `already-read-light.png`. The adapter and story tests also cover it."
+      },
+      {
+        "criterion": "blocking:regressions:Focused tests of the changed files and vp run check on them pass; the i18n check passes",
+        "support": "Focused tests pass, apart from the one locale-dependent test above. The workspace check reported nothing in the changed files, and i18n passed."
+      },
+      {
+        "criterion": "blocking:style:Screenshots of the row with the button and of the composer during the edit, light and dark, with their paths in the report",
+        "support": "The row with the button is `row-light.png` and `row-dark.png`, and the composer during the edit is `edit-light.png` and `edit-dark.png`. Also there, each in light and dark: `resteered`, `edit-after-turn`, `closed` and `already-read`."
+      }
+    ],
+    "evidence": []
+  },
+  "createdAt": "2026-12-29T02:16:28.835Z"
+}

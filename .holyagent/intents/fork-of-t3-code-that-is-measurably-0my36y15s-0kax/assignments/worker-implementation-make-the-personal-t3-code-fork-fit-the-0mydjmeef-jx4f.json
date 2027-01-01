@@ -1,0 +1,49 @@
+{
+  "id": "assignment-0mydjmeef-jx4f",
+  "intentId": "intent-0my36y15s-0kax",
+  "intentRevision": 13,
+  "roleTask": "Worker.implementation",
+  "role": {
+    "name": "integrator",
+    "kind": "writer",
+    "focus": "the patches of the fork that no longer fit the original"
+  },
+  "slug": "make-the-personal-t3-code-fork-fit-the",
+  "objective": "Make the personal T3 Code fork fit the original again and clash less often from now on. Read README.md (branch fork/sync) (branch fork/sync) first: one branch mine/* per patch, composed onto the nightly by `t3code-fork sync`.\n\nFound already, on nightly 7a93e6fa8d, by git merge-tree per branch. 27 patches are left out, but most only inherit a clash of the branch they are stacked on. Stack A: 50 > 51 > 52 > 53 > 54, then 65 > 68 and 65 > 74 > 83 > 88, and 54 > 81 > 82; all clash in ClaudeAdapter.ts and its test, and from 65 on also in Orchestrator.ts, ProviderRuntimeRecoveryService.ts and serverRuntimeStartup.ts; 50 itself applies. Stack B: 37 > 60 > 61 > 72 > 85, clashing in EventSink, ProjectionStore, RunExecutionService, OpenCode2Adapter.test, ProviderEvents, provider-opencode adapter, OrchestrationEventStore, client-runtime environmentThreads and threads-sync.test. On their own: 03, 20 > 23 and 25 (GitVcsDriverCore), 11 (ClaudeQueryFake), 33 (DiffPanel.browser.test), 44 (ProjectionStore), 63 (cachePersistence, environmentShells), 67 (orchestrator MCP and contracts), 84 (queued run edit), 87 (provider-cursor, agentContextBudget.json). Docs are no cause: no patch touches docs/ any more, they live in fork/docs. 53 holds two commits that its own reverts undo, and only a test is left. Twenty patches are already in the original.\n\nTwo pull requests of the owner in pingdotgg/t3code also clash with upstream main: 68431 (perf/fewer-background-commits, related to 72 and 85) and 67949 (fix/default-branch-check-lists-every-ref, same subject as 03).\n\nWanted: every patch that is still worth having applies on the newest nightly with its effect kept; patches that the original made needless, that only hold a test, or that cost more clashes than they give are proposed for removal, each with the reason and what would be lost; and the lasting causes of clashes are reduced in the branches or in the sync itself, for example by stacks made flat where the patches do not need each other, by own code moved into files of its own with a small hook in the original's file, and by test changes kept out of files the original rewrites often. Both pull requests merged with upstream main and ready to push.\n\nLimits: push nothing and rewrite no published history: merge the newer original into a branch, as the README tells; hand over local commits on the branches with their hashes. Do not write to the original's repository, its pull requests or issues. Do not install or restart T3 Code: the owner's sessions run in it. Commits read as the owner's and name no agent. Work in work trees of your own, not in ~/dev/t3code or ~/dev/t3code-fork-sync as they stand. Type checks and tests go through `holyagent-cli lease run`; the computer has 16 GB of memory.\n\nLeft to you to decide: how each clash is merged so that the patch and the newer original both keep working, which patches to propose for removal, and which structural change lowers the number of clashes most\n\nTime aim: about 49 minutes. If it takes longer, do not rush or skip checks: report what is done and what is left.",
+  "state": "Running",
+  "scope": [],
+  "constraints": [],
+  "criteria": [
+    {
+      "text": "A trial composition of the newest nightly with the kept patches leaves none out by a conflict, and types, lint and the tests of the merged files pass on it",
+      "blocking": true,
+      "dimension": "regressions"
+    },
+    {
+      "text": "Local commits exist that make pull requests 68431 and 67949 merge cleanly with upstream main, with their own tests passing",
+      "blocking": true,
+      "dimension": "behavior"
+    },
+    {
+      "text": "A list of every patch proposed for removal with the reason and what is lost, and a count of how many files each measure takes out of future clashes",
+      "blocking": true,
+      "dimension": "scope"
+    }
+  ],
+  "evidence": [],
+  "ownershipPaths": [],
+  "operationalResources": [
+    {
+      "kind": "local-path",
+      "target": "~/dev/t3code-refit"
+    }
+  ],
+  "dependencies": [],
+  "independentFrom": [],
+  "specialist": {
+    "host": "agy",
+    "dispatchedTier": "heavy",
+    "startedAt": "2027-01-01T22:07:07.623Z"
+  },
+  "createdAt": "2027-01-01T22:07:07.623Z"
+}

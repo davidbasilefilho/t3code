@@ -1,0 +1,110 @@
+{
+  "id": "assignment-0my7pb6n1-21bv",
+  "intentId": "intent-0my36y15s-0kax",
+  "intentRevision": 13,
+  "roleTask": "Worker.implementation",
+  "role": {
+    "name": "performance engineer",
+    "kind": "writer",
+    "focus": "the server's writes, memory and processor time"
+  },
+  "slug": "make-the-t3-code-server-measurably",
+  "objective": "Make the T3 Code server measurably lighter while six Claude agents work and a game runs on the same machine, by finding and removing its largest avoidable costs in memory, processor time and database writes, in that order of value to a game.",
+  "state": "Succeeded",
+  "scope": [
+    "Findings so far, to check and add to: with six agents the server holds about 310 to 350 MB, uses 12 to 13 percent of one core and writes about 220 MB a minute in about 1,570 commits a minute, each of about 24 pages, although only about 8 MB a minute of distinct pages change. measure/beside/README.md on fork/sync holds the targets (application 600 MB, server 8 percent of a core, 100 MB a minute written) and what was tried.",
+    "Why the shared commit does not help: in a 100 second run EventSink.write ran 1,125 times and only 171 batches went through ProviderCommitBatch. 1,089 of those writes come from RunExecutionService.startRootRun, whose canBatch hint keeps every tool_call node and process-bound tool item out of the batch so that tool starts and completions commit in order. About a quarter of each commit is the threads projection with its two indexes, the metadata row and the sequence row, rewritten for every event; six indexes of orchestration_events take most of the rest.",
+    "A growing heap limit of 30 percent is already applied after start (serverRuntimeStartup.ts) and saved about 60 MB. MALLOC_ARENA_MAX=2 made no difference. An agent holder and the proxies take about 33 MB together."
+  ],
+  "constraints": [
+    "No sudo, driver or system setting is changed",
+    "Trials use their own data folder, never the data of an installed T3 Code",
+    "Only numbers and general descriptions go into commits, comments and reports",
+    "The full application is built on GitHub only; a build of the server alone is fine locally",
+    "The agent's thinking is never interrupted to deliver a message, and background Git processes stay as they are"
+  ],
+  "criteria": [
+    {
+      "text": "blocking:behavior:Each kept change shows a gain against the unchanged build, larger than the spread between equal runs, in runs that take turns (at least three of each side) with measure/beside, and says the figures of both sides",
+      "blocking": true,
+      "dimension": "behavior"
+    },
+    {
+      "text": "blocking:regressions:The existing tests of every changed file pass, saved data keeps its form so the official build can still open the database, and no event, message or tool result is lost, doubled or shown late to somebody who has the thread open",
+      "blocking": true,
+      "dimension": "behavior"
+    },
+    {
+      "text": "blocking:scope:A trial without a gain is undone and reported with its figures; one change per idea, small and written the way the surrounding code is, so that each could be offered to the original project alone",
+      "blocking": true,
+      "dimension": "behavior"
+    },
+    {
+      "text": "advisory:tests:A new test only where a break would matter and nothing else would show it",
+      "blocking": true,
+      "dimension": "behavior"
+    }
+  ],
+  "evidence": [
+    "test-output",
+    "diff-file"
+  ],
+  "ownershipPaths": [
+    "apps/server/src"
+  ],
+  "dependencies": [],
+  "independentFrom": [],
+  "serves": [
+    "c8"
+  ],
+  "specialist": {
+    "agentId": "thread:delegated-task:command%3Amcp%3A9eb7c330-270f-472c-817c-3191331da494%3Adelegate-task%3Ac9dd279d-5b4c-4cb2-8831-a4cf02494a4a",
+    "model": "opus",
+    "effort": "low",
+    "tier": "default",
+    "kind": "writer",
+    "dispatchedTier": "default",
+    "startedAt": "2026-12-28T19:59:44.989Z",
+    "finishedAt": "2026-12-28T21:53:16.761Z"
+  },
+  "result": "result: done, except that the proof is short. The shared-commit change and its client part are finished in the work tree. Writes fall by about a third and processor time by about a quarter, while the server's memory does not change. Only one alternating pair ran on the exact final code, against the three your brief asks for, because the round was cut twice. Nothing is committed.\n\nchanged:\n\nOne idea in three parts; the first two need the third to have any effect:\n\n- **Fewer commits** (`RunExecutionService.ts`): when nobody has a thread open, its tool starts and results join the shared commit. Before, each one was its own commit, and every commit rewrites about 24 database pages. Threads someone has open work as before.\n- **Cheaper shared commits** (`EventSink.ts`): progress writes inside a shared commit now use the existing single-trip path. Without this, writes fell but the processor rose to about 15%.\n- **Telling the server who is reading** (`orchestrationV2.ts`, `ws.ts`, both `state/threads.ts` files, `environmentThreads.ts`):\n  - **Cause:** the desktop window keeps every running thread open so that switching is instant, so the server treated all of them as being read. That switched off its existing savings, and probably explains why the earlier shared-commit trial showed no gain.\n  - **Fix:** the window now sends an optional `background` flag for threads it only keeps warm. No separate stream was needed.\n  - **Opening a thread:** this drops the flag at once and continues from the content already loaded, with no reload.\n  - **Leaving a thread:** this sets the flag again after 2 seconds.\n  - **Who counts as reading:** older clients, phones and other computers with the thread open still do.\n\n**Figures**, six agents, about 192 model calls a minute in every run. \"Changed\" means a lab build where only the thread on screen counts as read:\n\n| Run | Server memory | Processor (one core) | Written per minute |\n|---|---|---|---|\n| Final pair, unchanged | 304.7 MB | 10.0% | 162.6 MB |\n| Final pair, changed | 301.0 MB | 7.7% | 105.9 MB |\n| All unchanged runs (7) | 274–309 MB | 10.0–12.3% | 143–163 MB |\n| All changed runs (4) | 275–306 MB | 7.7–9.6% | 83–108 MB |\n\n- **How sure:** the ranges for writes and processor do not overlap, so I trust the direction. The exact size is less sure:\n  - Three of the four changed runs also held a small extra trial that I have since removed. That trial alone measured 150.7 MB a minute in one run.\n  - Two of the unchanged runs carried extra tracing.\n- **Targets:** the processor meets the 8% target in the final run, but not in every run. Writes are just above the 100 MB target. Neither stretch figure is reached.\n\nchecks: on the final code, all pass.\n- **Server:** 12 test files, 767 tests.\n- **`client-runtime`:** 3 files, 89 tests.\n- **Web:** 1 file, 6 tests.\n- **Format, lint and types:** clean on the 8 changed files, run again just now.\n- **Tests added:** one, in `threads-sync.test.ts`. It covers a warm thread gaining and losing its reader without a reload or a status flicker. None were removed.\n- **Lost live events:** I removed the live publishing from the new path on purpose, and five existing tests failed. The file is restored.\n- **Left to CI:** the full test suite and `vp run check:changed`.\n\nblockers: none for committing. Two more alternating pairs would complete the proof: `lab/run.sh` with `lab-base` and `lab-final`, `MEASURE=1`, `WARM=45`, `SECONDS_=60` and `T3_ONLY` set to the viewed thread's id.\n\nquestions: none.\n\nnotes:\n\n**Not verified**\n- The real window sending the flag to a real server. A full app build is not allowed here, so the lab server imitated the flag; the client side is covered only by tests.\n- How opening a thread and the working sidebar rows look and feel in the app. Progress of an unread thread can now be saved up to about 250 ms later, and its token counters up to 10 seconds later. Opening the thread is meant to save both at once.\n- Any run with a game open, or longer than a few minutes.\n\n**Approaches left**, most promising first. \n\n*Memory*\n1. **Database reader threads** (`untried-reader-workers.patch`): written, its 28 tests passed, not measured in the app.\n   - All four readers appear to start in the first second and then stay. Three of them were almost idle after 56 minutes in the app you use.\n   - The patch stops the extra ones after a minute or two without use, and limits each worker's space for short-lived data to 2 MB.\n   - In a small test this took a worker from about 21 to 14.5 MB with no clear processor cost. Stopping three readers could return 35–60 MB, plus up to 16 MB of page cache each.\n   - Measure with `WARM` of at least 150, because the readers stop only after a minute or two.\n2. **Main heap:** it holds about 115 MB after a full cleanup, 51 MB of it code, with no single large object. The room for new objects takes about 55 MB. An earlier trial with a smaller young heap saved 20–30 MB but raised the processor from 12.8% to 14.5%. With fewer commits there is less to clean up, so it deserves another try.\n3. **Growth over hours:** the app you use held about 375 MB after 56 minutes, 79 MB of it outside the JavaScript heap. Compare heap snapshots from early and late in a long run. The probe `t3-mem2.js` records each worker separately, but has never been run.\n4. **Merging small workers:** each idle worker costs about 11 MB, and the checkpoint worker does little.\n\n*Writes*\n1. **Waiting longer than 250 ms** for threads nobody reads (`T3CODE_PROVIDER_COMMIT_GATHER_MS`). About 3,170 page writes landed on only 362 different pages, so sharing more commits still has the most room.\n2. **More kinds of progress on the cheap path**, assistant messages first, and fewer updates of the thread's own row.\n3. **Identical tool updates** (`untried-duplicate-tool-snapshot.patch`): 150.7 MB a minute in one run, against 143–163 unchanged. That is within the spread, so I took it out.\n\n*Processor*\n1. The profile is flat and mostly the Effect runtime, so fewer events and commits should help more than tuning one function.\n2. While the window is hidden behind a game, its open thread could also count as unread. I have not checked whether the window reliably knows that it is hidden.\n\n*Tried without gain:* a reader cache of 4 MB instead of 16 MB (304.2 MB, one run).\n\n**About older figures**\n- Older published figures of about 220 MB a minute included two resumed conversations, so eight agents instead of six. Do not compare them with these.\n\nevidence:\n1: partial. The final pair and the ranges above show a gain larger than the spread, but there is one pair on the final code instead of three.\n2: 862 tests pass and the format of saved data is unchanged. Opening the result with the official build was not tried. Order and publishing are covered by the existing batch tests, and removing publishing makes five fail.\n3: only this change is in the tree. The two unproven trials were taken out and are reported with their figures.\n4: one test added, where nothing else would show the break. No server test was needed.\ntest-output: logs of the final code and of a run with publishing removed on purpose.\ndiff-file: `shared-commit-final.diff`, 8 files, no new files.\nc8: not met by this change. T3 Code with six agents took 745 MB against 743 MB unchanged, and the target is 600 MB. The gain is in processor time and writes; the memory approaches above come next.\n",
+  "acceptance": {
+    "revision": 13,
+    "rationale": "Read the whole diff; the figures of the final pair match the run files; format, lint and types clean on the final code. Short of three pairs because the user closed the work; the rest is recorded for the next session.",
+    "criteria": [
+      {
+        "criterion": "blocking:behavior:Each kept change shows a gain against the unchanged build, larger than the spread between equal runs, in runs that take turns (at least three of each side) with measure/beside, and says the figures of both sides",
+        "support": "partial. The final pair and the ranges above show a gain larger than the spread, but there is one pair on the final code instead of three."
+      },
+      {
+        "criterion": "blocking:regressions:The existing tests of every changed file pass, saved data keeps its form so the official build can still open the database, and no event, message or tool result is lost, doubled or shown late to somebody who has the thread open",
+        "support": "862 tests pass and the format of saved data is unchanged. Opening the result with the official build was not tried. Order and publishing are covered by the existing batch tests, and removing publishing makes five fail."
+      },
+      {
+        "criterion": "blocking:scope:A trial without a gain is undone and reported with its figures; one change per idea, small and written the way the surrounding code is, so that each could be offered to the original project alone",
+        "support": "only this change is in the tree. The two unproven trials were taken out and are reported with their figures."
+      },
+      {
+        "criterion": "advisory:tests:A new test only where a break would matter and nothing else would show it",
+        "support": "one test added, where nothing else would show the break. No server test was needed."
+      }
+    ],
+    "evidence": [
+      {
+        "label": "test-output",
+        "support": "logs of the final code and of a run with publishing removed on purpose."
+      },
+      {
+        "label": "diff-file",
+        "support": "`shared-commit-final.diff`, 8 files, no new files."
+      }
+    ],
+    "goal": [
+      {
+        "criterion": "c8",
+        "support": "not met by this change. T3 Code with six agents took 745 MB against 743 MB unchanged, and the target is 600 MB. The gain is in processor time and writes; the memory approaches above come next."
+      }
+    ]
+  },
+  "createdAt": "2026-12-28T19:59:44.989Z"
+}

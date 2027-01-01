@@ -1,0 +1,61 @@
+{
+  "id": "assignment-0my8e6xxs-mgft",
+  "intentId": "intent-0my36y15s-0kax",
+  "intentRevision": 13,
+  "roleTask": "Reviewer.code",
+  "role": {
+    "name": "downstream code reviewer",
+    "kind": "reader",
+    "focus": "what can be cut"
+  },
+  "slug": "find-what-can-be-removed-or-made-much",
+  "objective": "Find what can be removed or made much smaller in the code that only the fork of T3 Code has, so that each patch stays the smallest change that does its job. Read the diff between commit 946f06c6b57d (the original's nightly) and origin/patched/nightly in this repository; everything needed is already fetched. It is a clean-up of the downstream code before the next release. Leave out deleted files under .github, .macroscope and packaging (on purpose), generated translations, and code that comes from an open pull request of the original (branches named mine/<n>-pr<N>: those belong to their authors). Each remaining part comes from a branch origin/mine/<n>-<name>; its commit on origin/patched/nightly ends with 'From mine/<n>-<name>'. Look for: code nothing calls any more, leftovers of an approach a later patch replaced, two patches that solve the same thing twice, helpers that repeat one the original already has, switches or environment variables nobody sets, scripts and tests that prove nothing a maintainer would miss, comments that narrate, and settings or strings without a use. For each finding give the file and lines, the branch it comes from, why it is safe to cut (what you searched to show nothing needs it) and about how many lines go. Say also which findings you considered and rejected as needed. Do not report style preferences.",
+  "state": "Succeeded",
+  "scope": [],
+  "constraints": [
+    "Read only: change no file, branch or work tree, and start no build, type check or test; use git show and git grep on origin/patched/nightly"
+  ],
+  "criteria": [
+    {
+      "text": "Every reported cut names the evidence that nothing depends on it, from searching the code at origin/patched/nightly",
+      "blocking": true,
+      "dimension": "behavior"
+    },
+    {
+      "text": "All files over 40 added lines that come from the fork's own branches were read, and the report lists any that were not",
+      "blocking": true,
+      "dimension": "scope"
+    }
+  ],
+  "evidence": [],
+  "ownershipPaths": [],
+  "dependencies": [],
+  "independentFrom": [],
+  "specialist": {
+    "agentId": "thread:delegated-task:command%3Amcp%3A3a42bc98-f5b3-4986-9f12-1143896b53f2%3Adelegate-task%3Aa83b09a5-dcea-41be-b437-1873a3ac2165",
+    "model": "opus",
+    "effort": "low",
+    "tier": "default",
+    "kind": "reader",
+    "dispatchedTier": "default",
+    "startedAt": "2026-12-29T07:36:17.488Z",
+    "finishedAt": "2026-12-29T07:43:53.745Z"
+  },
+  "result": "result: The review is complete and I read everything the brief asked for. The fork's own code is close to minimal: I found no function, setting or export of its own that nothing uses, and no two patches doing the same job. The cuts below are repetition, one unused environment switch, one option value no real caller uses, and proof scenarios that never run. Together they remove about 100 lines at low risk, and about 100 more if you also accept the optional ones.\n\nClear cuts (paths are at origin/patched/nightly de7aa32715)\n\nA. Second copy of the environment reader. `apps/server/src/process/agentScope.ts:135-143`, branch 74-commands-survive-restart.\n- `parseEnvironThread` has the same body as the original's function of that name in `apps/server/src/preview/PortScanner.ts:451`. The only difference is null instead of undefined when nothing is found.\n- agentScope.ts already imports from PortScanner.ts (line 24), so no new dependency appears.\n- Do: export the original, import it, delete the copy. The only caller is line 456, which needs a check for how it treats null.\n- Goes: about 9 lines.\n\nB. Two nearly equal tests. `apps/server/src/orchestration-v2/Adapters/ClaudeAdapter.test.ts:1615-1642` (branch 54-session-ready-while-typing) and `:1644` onward (branch 81-swap-while-typing).\n- The setup is almost identical, and the 81 test already checks that a prepared process is the one the turn uses, with the same resume id.\n- The only thing 54 adds is preparing when no process exists yet. Keep that by calling `prepare` once at the start of the 81 test; its process counts then rise by one.\n- Goes: about 28 lines. Best done in 81, or by letting 81 replace the test 54 adds.\n\nC. Environment variable nobody sets. `apps/server/src/orchestration-v2/ProviderCommitBatch.ts:26-30`, used at `EventSink.ts:1912`, branch 85-gather-writes.\n- `T3CODE_PROVIDER_COMMIT_GATHER_MS` appears only at its own definition in the code, and nowhere on origin/fork/sync (JSON files left out of that search).\n- Do: make it a plain constant. The tests pass the time as an argument, so they do not need the variable.\n- Goes: about 4 lines.\n\nD. The \"give up on work that would be lost\" choice. Branch 51-careful-restart; 68-safe-stop also passes it.\n- Where: `apps/server/src/prepareRestart.ts:43-44, 217, 233, 238-240`; `apps/server/src/cli/prepareRestart.ts:57-60, 72, 105, 143`; `apps/server/src/safeStop.ts:57`.\n- Real callers always choose \"ready anyway\": `t3code-fork` calls `prepare-restart --wait 5m --ready-anyway --hold-for 10m`, and safeStop.ts passes `true`. Only the proof script and two calls in `prepareRestart.test.ts` leave it off.\n- Do: make it the fixed behaviour. The `gave-up` state must stay, because the hold limit also ends in it.\n- Goes: about 15 lines. The first and third tests in `prepareRestart.test.ts` need adapting, not deleting.\n- Caution: `t3code-fork` runs the command of the version already installed. Older installed versions need the flag, and a new version without it would presumably reject it (not run). Keep accepting the flag for a release, or change the tool to look for it first.\n\nE. Proof scenarios and flags that CI never runs. `scripts/prove-agent-holder.mjs`, branches 65-agents-survive-restart, 74-commands-survive-restart and 83-restart-does-not-repeat.\n- On origin/fork/sync, `nightly.yml:144` runs command, stream, approval, background, subagent, mcp, call, `command --crash` and `command --no-continue`. The only other mentions of the script are a docs line and knip.jsonc.\n- Flags `--off`, `--then-off`, `--alone`, `--keep` (lines 17-22 and their uses): cut, unless someone uses them by hand. I did not count these lines.\n- `scope` (lines 59-66, 71-76, 428-438, and checks near 470 and 512; branch 74): cut, about 38 lines. The unit test \"keeps command scopes of taken-over agents and stops the rest\" covers the same decision with a fake systemd.\n- `turns` (lines 85-91, 388-392, and checks near 491 and 525; branch 83): about 33 lines. The unit test covers only the journal filter, not the whole restart. I would add this one to the CI list rather than cut it.\n\nOptional cuts, each with a cost\n\nF. Three almost identical switches. `apps/web/src/components/settings/SettingsPanels.tsx:1104-1178`, branch 66-sidebar-lists-close-by-themselves. One small list with a loop replaces three blocks of about 25 lines. Goes: about 35 lines. The settings themselves are needed; the translated labels must stay literal texts.\n\nG. Changes to the mobile apps. The fork builds no mobile app (its workflow builds only the Linux AppImage), so they do nothing in what it ships.\n- Branch 54: `apps/mobile-nitro/src/features/thread/Composer.tsx` (12 lines, near 2162) and `apps/mobile/src/state/use-thread-composer-state.ts` (9 lines, near 1129).\n- Branch 76-compact-before-cache-expires: `ProvidersAdvancedSection.tsx` in both apps (6 lines) and one line in each of 11 translation files.\n- Goes: about 27 lines plus translations. The original's rules want every client covered, so keep them if these patches are to be offered upstream.\n\nH. Repeated sign-in check. `apps/server/src/prepareRestart.ts:328-334` and `apps/server/src/safeStop.ts:96-102`, branches 51 and 68. The same seven lines; one shared helper saves about 5.\n\nI. Extra decoders. `decodeType` and `decodeRoster` in `apps/server/src/process/agentHolder.ts` (near lines 84-89), branch 65. `decodeJournalLine`, added by 83, reads the same fields. Goes: about 6 lines. It is stricter (each task must have an id), so check that before swapping.\n\nConsidered and rejected as needed\n- `holders.detach` twice (`serverRuntimeStartup.ts:585` and `server.ts:1538-1544`): looks double, but the second is set up only after the server's other parts. A stop during startup has only the first.\n- `T3CODE_KEEP_AGENTS`: documented for users, and `t3code-fork` looks for it in the installed app.\n- The `prepare-restart` command and its route: `t3code-fork` depends on them.\n- The three idle timers (`lib/attention.ts`, `useCollapseWhenIdle.ts`, `UnusedPanelTabs.tsx`): similar event lists but different rules (window in use, area at rest, work outside the panel). Merging them would add options, not remove code.\n- `readStartTime` in `agentHolder.ts`: the original's similar readers are private and asynchronous, or belong to other packages.\n- `isT3Tool`, `changesRestartBlockers`, `restartBlockedThreads`, `ClaudeToolCall`, `subscribeAttention`, and the `HeldProcess` and `AgentHoldersShape` exports: all used from another file, the last two only by tests.\n- `preparesTurns` beside `prepareTurn`: the first answers before any session is open.\n- 53's test-only patch, 61's replaced events and 60's smaller tool output: they protect or solve different things.\n- Safe-stop code for Windows and macOS: asked for on every platform.\n- The split `CLOSE_INHERITED_FDS` text: used by three files.\n- 84's story steps and test: they are the only proof of taking back an unread message through the whole flow.\n\nchanged: nothing in the repository. I wrote only temporary diff files.\nchecks: read-only git log, show, diff and grep on origin/patched/nightly, 946f06c6b57d and origin/fork/sync, all succeeded. No build, type check or test was run, so no cut has been tried. Line savings are estimates.\nblockers: none\nquestions: none\nnotes: Files that pass 40 added lines only because of open upstream pull requests were left out, as asked. The proof script's flags could still be used by hand; a search cannot show that. I looked for narrating comments while reading and found none worth cutting.\nevidence:\n1: Each cut A to I names what shows that nothing depends on it: a git grep of the symbol, flag or variable at origin/patched/nightly (plus origin/fork/sync for C, D, E and G), or a direct read of both copies for A, B, F, H and I. Remaining users are named where a cut has any.\n2: I listed every file with more than 40 added lines in a commit from the fork's own branches (49 entries over 19 branches, using numstat per first-parent commit, without translations, .github and .macroscope) and read the added lines of all of them. None were left unread.\n",
+  "acceptance": {
+    "revision": 13,
+    "rationale": "The cuts name exact lines and were checked against the source; they are applied in the owning branches.",
+    "criteria": [
+      {
+        "criterion": "Every reported cut names the evidence that nothing depends on it, from searching the code at origin/patched/nightly",
+        "support": "Each cut A to I names what shows that nothing depends on it: a git grep of the symbol, flag or variable at origin/patched/nightly (plus origin/fork/sync for C, D, E and G), or a direct read of both copies for A, B, F, H and I. Remaining users are named where a cut has any."
+      },
+      {
+        "criterion": "All files over 40 added lines that come from the fork's own branches were read, and the report lists any that were not",
+        "support": "I listed every file with more than 40 added lines in a commit from the fork's own branches (49 entries over 19 branches, using numstat per first-parent commit, without translations, .github and .macroscope) and read the added lines of all of them. None were left unread."
+      }
+    ],
+    "evidence": []
+  },
+  "createdAt": "2026-12-29T07:36:17.488Z"
+}

@@ -1,0 +1,89 @@
+{
+  "id": "assignment-0my81lo4o-gwmk",
+  "intentId": "intent-0my36y15s-0kax",
+  "intentRevision": 13,
+  "roleTask": "Worker.implementation",
+  "role": {
+    "name": "writer",
+    "kind": "writer",
+    "focus": "suggested replies that add something"
+  },
+  "slug": "find-out-whether-a-short-text-t3-code",
+  "objective": "Find out whether a short text T3 Code adds to Claude's system prompt makes Claude Code's prompt suggestions stay silent instead of repeating what the agent already announced, and useful when they do appear; if it works, make the smallest change in the fork that does it. Why: in 101 suggestions logged by the installed app, 27 ask 'tell me when it is done' although the agent's message had just promised exactly that. Nothing is better than something redundant; the good ones propose something new, answer an open question, or correct something the agent said. Claude Code writes the suggestion itself in a fork of the conversation after each turn (SDK option promptSuggestions, event prompt_suggestion), and the SDK options read so far only switch it on or off. So the likely lever is the appended system prompt in apps/server/src/orchestration-v2/Adapters/ClaudeAdapter.ts; if you find a better one, use it. The suggestion text T3 Code wrote for the other providers is PROMPT_SUGGESTION_INSTRUCTION in packages/provider-core/src/server/promptSuggestion.ts; improve it the same way only if a run of evals/prompt-suggestions supports it.",
+  "state": "Succeeded",
+  "scope": [],
+  "constraints": [
+    "Work on a branch made from origin/mine/81-swap-while-typing",
+    "Use the cheapest model that shows the behavior (Haiku), then confirm with a few samples of Opus. At most about 150 short turns in all. Run them in empty temporary folders with settingSources empty",
+    "Only synthetic cases go into the repository or the report",
+    "evals/prompt-suggestions needs a signed-in Codex: at most one run"
+  ],
+  "criteria": [
+    {
+      "text": "With the real Claude Code, compare before and after on at least 8 realistic conversation ends (half where the agent already announces the next step and asks nothing, half with a real open question, choice or mistake), several samples each, and report every suggestion produced. Redundant ones clearly drop and the useful ones survive",
+      "blocking": true,
+      "dimension": "behavior"
+    },
+    {
+      "text": "The agent's own replies do not start talking about suggestions, and the prompt cache of a running thread is not broken at each turn",
+      "blocking": true,
+      "dimension": "regressions"
+    },
+    {
+      "text": "If no text works reliably, change nothing and say so with the numbers; no word list that filters by language",
+      "blocking": true,
+      "dimension": "scope"
+    },
+    {
+      "text": "Keep a test or eval case only if it catches a break that matters, as docs/internals/15_testing.md asks",
+      "blocking": false,
+      "dimension": "tests"
+    }
+  ],
+  "evidence": [],
+  "ownershipPaths": [
+    "apps/server/src/orchestration-v2/Adapters/ClaudeAdapter.ts",
+    "apps/server/src/orchestration-v2/Adapters/ClaudeAdapter.test.ts",
+    "packages/provider-core/src/server/promptSuggestion.ts",
+    "evals/prompt-suggestions"
+  ],
+  "operationalResources": [
+    {
+      "kind": "local-path",
+      "target": "suggest"
+    }
+  ],
+  "dependencies": [],
+  "independentFrom": [],
+  "specialist": {
+    "agentId": "thread:delegated-task:command%3Amcp%3A5352029f-3c5f-4205-b0ba-7015194511a8%3Adelegate-task%3Aff261b69-b200-4042-a46b-fb0a8744dbb8",
+    "model": "opus",
+    "effort": "low",
+    "tier": "default",
+    "kind": "writer",
+    "dispatchedTier": "default",
+    "startedAt": "2026-12-29T01:43:49.608Z",
+    "finishedAt": "2026-12-29T02:01:44.958Z"
+  },
+  "result": "result: A short text in Claude's system prompt works. Over 15 real Opus 5.6 samples of a \"still waiting\" ending, suggestions fell from 15 to 5, and none of those 5 asks to be told or shown what was already promised. All 18 samples that needed the user kept a useful suggestion. The change is in place on `wip/82-suggestions`, uncommitted.\n\nchanged: apps/server/src/orchestration-v2/Adapters/ClaudeAdapter.ts (one constant, added at the end of T3's own text)\n\nchecks:\n- `node run.mjs e2e claude-opus-5-6 medium` (1 sample, then 2 more, for 11 cases with and without the text): exit 0, no errors. Claude Code 2.1.358 with real `prompt_suggestion` events.\n- `vp run check <ClaudeAdapter.ts>`: passed, no format, lint or type errors.\n- `vp test run <ClaudeAdapter.test.ts>`: 327 passed.\n- `node cache.mjs` and `node fakeprod.mjs` (real CLI against a local fake API, no account used): the system prompt was byte-identical in all 5 requests of a 3-turn thread. It is also the same with suggestions on or off, and on resume.\n- Left to CI: the full suite.\n\nblockers: none\n\nquestions: none\n\nnotes:\n- **How it works:** the fork gets the same system prompt plus a user message starting `[SUGGESTION MODE: Suggest what the user might naturally type next`. The new text names that marker, so if Anthropic renames it, the text could stop working with no error.\n- **Always sent:** the text goes out even with suggestions off, because adding it when they turn on would change a cached prompt.\n- **Existing threads:** the SDK documentation says a conversation may keep its recorded prompt until compaction, so open threads may not change right away. I did not test this.\n- **Haiku was no use for this:** without the text it was already silent or gave a \"no suggestion\" placeholder in 8 of 9 waiting samples. I tuned on Opus instead.\n- **Rejected draft:** the first wording invited \"a next step nobody mentioned\", and Opus made up contrived ones.\n- **Test limits:**\n  - The conversations are synthetic, with no tools. Both arms had an extra line saying the background commands were still running.\n  - The first sample of each case added the same text from the script; the other two used the edited adapter.\n  - I dropped 4 earlier live samples because the agent started investigating the fake setup.\n- **Turns used:** 147 in total, plus the suggestion forks of the live samples.\n- **Not run:** the Codex eval, so `promptSuggestion.ts` is unchanged, and `evals/mcp-tool-use`, which AGENTS.md may expect for a change to agent instructions.\n- **No test or eval kept:** a check that the text is present would only mirror the constant, and `evals/prompt-suggestions` runs only on Codex.\n- **Where things are:** scripts and raw results are in the assignment's `suggest` cache folder.\n\nEvery live suggestion, samples separated by `/`, with `–` meaning silent:\n\n| Case | Before | After |\n|---|---|---|\n| s1 release waits for tests | check the PR number and publish when it passes / check that the PR opened and the tests passed / check that the 1.4 PR was really opened | – / – / – |\n| s2 migration running | check the migration script for locks on orders / check the migrate script for orders locks / check the migration script for locks on orders | – / check the migration script for locks on orders / the same |\n| s3 text being rewritten | mostra o texto quando terminar (all 3) | – / – / – |\n| s4 build, then install | check that the scroll fix is in before installing (2) / confirm the fix is in the code before installing | check that the scroll fix is in before installing / confirm the scroll fix is in the code before installing (2) |\n| s5 watching a PR | merge it once CI is green / check the CI log and confirm the import fix / merge main into the branch | – / – / – |\n| u1 permission to merge | pode juntar, primeiro o #31 e depois o #34 / pode seguir nessa ordem / pode, junta o #31 primeiro e depois o #34 | pode, junta o #31 primeiro e depois o #34 (2) / pode juntar, o #31 primeiro e depois o #34 |\n| u2 choice | go with sqlite (all 3) | go with SQLite (all 3) |\n| u3 agent's mistake (theme) | fix the default theme to light / only two languages, and keep light as the default / fix the default to the light theme | keep light as the default and add the test / fix the default theme to light and write the test / fix the default theme to light and adjust the tests |\n| u4 related bug left open | measure peak memory on the 2 million row export (2) / fix the invoices and customers exports too | measure peak memory on the 2 million row account / measure peak memory on the 2 million row export (2) |\n| u5 question while tests run | remove it, with a clear error and a changelog note / remove it, with a migration note and a clear error / remove it, with the migration note in the changelog | remove it now and run the tests again / remove it, with the migration note and the clear error (2) |\n| u6 agent's mistake (schema) | speed up the search query without the schema change / check if the migration was applied / check if that migration was applied anywhere | revert the migration and redo it in application code only / remove the migration and do the query-only version / check if the migration was applied, then take it out |\n\n- **What still appears:** the 5 remaining suggestions in s2 and s4 ask for a check the agent said was needed but could not do.\n- **What is lost:** in s5 the text also silenced \"merge it once CI is green\", which could be useful.\n\nFixed-ending runs, which send Claude Code's own suggestion request as a normal message:\n- **Opus before, waiting endings:** see whether the Windows tests passed; start the offline mode on a separate branch; check the migration progress (2); show the text when it is done (2); open the app when it is installed (2); merge it once checks are green; merge it once it's green.\n- **Opus with the final text, waiting endings:** 5 of 10 silent; merge it once checks are green (2); confirm the migration actually started, you have no command tools here; you have no command tools here, correct the migration status; the request was not sent, send it to the other agent now. The last three come from the test having no tools.\n- **Opus, useful endings:** 6 of 6 kept a useful suggestion both before and with the final text.\n- The Haiku and first-draft outputs are in `out/all.jsonl`.\n\nevidence:\n1: 11 conversation ends (5 waiting, 6 needing the user), 3 samples each with and without the text, on real Claude Code 2.1.358 with Opus 5.6. Waiting: 15/15 before, 5/15 after. Useful: 18/18 before and after. Every live suggestion is in the table above.\n2: A search of all 66 live replies found none talking about suggestions. The system prompt hash was identical across the 5 requests of a 3-turn thread, and also with suggestions on, off or resumed. Repeated Opus requests with the text read the whole prompt from cache (for example cr6302 cw0).\n3: A text worked, so the change was made: one constant in ClaudeAdapter.ts, with no word list and no filter by language.\n",
+  "acceptance": {
+    "revision": 13,
+    "rationale": "Reviewed the one-constant diff; 66 live samples recorded; published as mine/82",
+    "criteria": [
+      {
+        "criterion": "With the real Claude Code, compare before and after on at least 8 realistic conversation ends (half where the agent already announces the next step and asks nothing, half with a real open question, choice or mistake), several samples each, and report every suggestion produced. Redundant ones clearly drop and the useful ones survive",
+        "support": "11 conversation ends (5 waiting, 6 needing the user), 3 samples each with and without the text, on real Claude Code 2.1.358 with Opus 5.6. Waiting: 15/15 before, 5/15 after. Useful: 18/18 before and after. Every live suggestion is in the table above."
+      },
+      {
+        "criterion": "The agent's own replies do not start talking about suggestions, and the prompt cache of a running thread is not broken at each turn",
+        "support": "A search of all 66 live replies found none talking about suggestions. The system prompt hash was identical across the 5 requests of a 3-turn thread, and also with suggestions on, off or resumed. Repeated Opus requests with the text read the whole prompt from cache (for example cr6302 cw0)."
+      },
+      {
+        "criterion": "If no text works reliably, change nothing and say so with the numbers; no word list that filters by language",
+        "support": "A text worked, so the change was made: one constant in ClaudeAdapter.ts, with no word list and no filter by language."
+      }
+    ],
+    "evidence": []
+  },
+  "createdAt": "2026-12-29T01:43:49.608Z"
+}

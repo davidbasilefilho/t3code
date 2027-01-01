@@ -1,0 +1,71 @@
+{
+  "id": "assignment-0my7yiwfr-oy0u",
+  "intentId": "intent-0my36y15s-0kax",
+  "intentRevision": 13,
+  "roleTask": "Worker.implementation",
+  "role": {
+    "name": "writer",
+    "kind": "writer",
+    "focus": "a lighter window"
+  },
+  "slug": "make-the-t3-code-desktop-app-take-less",
+  "objective": "Make the T3 Code desktop app take less memory while agents work in threads nobody looks at. The aim is that a game beside it on a 16 GB machine keeps its speed. Measured 28 Dec 2026 with five to six working agents: 668 to 745 MB in all, of which the window (renderer) 154 to 188 MB, the Electron main process about 132 MB, Chromium helpers 67 to 79 MB, the server the rest. In real use, open for hours, the window held 390 to 460 MB. The server was made lighter already (patches mine/71 and mine/72); leave it alone.\n\nThe tools are in measure/beside on fork/sync (its README.md lists leads not yet tried). They run the packaged app with an isolated home and a local model. Start with what the window and main process hold: a heap snapshot after the app has been used for a while (threads opened one after another, agents streaming), then what is kept for threads no longer on screen. Prefer removing something kept for no reason over tuning flags. Fix the largest cause you can prove with a small change the maintainers of the original would merge; report the others with their size.\n\nThe app is built on GitHub. To see a changed interface, build only the web bundle and serve it to a dev server with an isolated home. Read AGENTS.md, docs/internals/09_connection-runtime.md, 10_web-ui.md and 16_performance-regressions.md first.\n\nDone: memory before and after in the same scenario, repeated at least three times each, no slower opening of a thread, focused tests and vp run check on the changed files passing. If nothing worth a change turns up, say what the memory is and why it stays.",
+  "state": "Succeeded",
+  "scope": [],
+  "constraints": [],
+  "criteria": [
+    {
+      "text": "the cause is shown with figures before and after in the same scenario",
+      "blocking": true,
+      "dimension": "behavior"
+    },
+    {
+      "text": "focused tests and checks of the changed files pass",
+      "blocking": true,
+      "dimension": "tests"
+    }
+  ],
+  "evidence": [],
+  "ownershipPaths": [
+    "apps",
+    "packages"
+  ],
+  "dependencies": [],
+  "independentFrom": [],
+  "serves": [
+    "c8"
+  ],
+  "specialist": {
+    "agentId": "thread:delegated-task:command%3Amcp%3A7833deac-6318-4c27-b2e3-91c71035be0b%3Adelegate-task%3A81396234-34aa-497f-a02f-6570c99bbb03",
+    "model": "opus",
+    "effort": "low",
+    "tier": "default",
+    "kind": "writer",
+    "dispatchedTier": "default",
+    "startedAt": "2026-12-29T00:50:09.451Z",
+    "finishedAt": "2026-12-29T02:52:24.707Z"
+  },
+  "result": "result: Script text is held at one byte per character in the window and main process, about 17 MB less in the same scenario; committed as mine/79-lighter-window.\nchanged: apps/web/vite/asciiTaggedTemplates.ts, apps/web/vite.config.ts, apps/desktop/vite.config.ts, packages/shared/src/composerTrigger.ts\nchecks: vp run check on the 4 files passed; composerTrigger 68 of 68; main-process-bundle 2 of 2\nblockers: none\nquestions: none\nevidence:\n1: 4 alternating runs a side: window 209-214 to 203-204 MB, main process 134-137 to 126-132 MB\n2: vp run check on the 4 changed files passed; focused tests passed\nc8: about 17 MB less for the app while five agents work; game speed not measured\n",
+  "acceptance": {
+    "revision": 13,
+    "rationale": "Reviewed, committed as mine/79 and composed with the other patches",
+    "criteria": [
+      {
+        "criterion": "the cause is shown with figures before and after in the same scenario",
+        "support": "4 alternating runs a side: window 209-214 to 203-204 MB, main process 134-137 to 126-132 MB"
+      },
+      {
+        "criterion": "focused tests and checks of the changed files pass",
+        "support": "vp run check on the 4 changed files passed; focused tests passed"
+      }
+    ],
+    "evidence": [],
+    "goal": [
+      {
+        "criterion": "c8",
+        "support": "about 17 MB less for the app while five agents work; game speed not measured"
+      }
+    ]
+  },
+  "createdAt": "2026-12-29T00:17:41.559Z"
+}

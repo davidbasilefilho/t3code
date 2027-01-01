@@ -1,0 +1,106 @@
+{
+  "id": "assignment-0my3gojmf-ob5y",
+  "intentId": "intent-0my36y15s-0kax",
+  "intentRevision": 1,
+  "roleTask": "Worker.implementation",
+  "role": {
+    "name": "finisher of the smaller event records",
+    "kind": "writer"
+  },
+  "slug": "bring-the-event-records-t3-code-stores",
+  "objective": "Bring the event records T3 Code stores in a day of heavy use from 79.0 MiB to at most 40, then try for 25, with no loss of visible history. Both numbers are for a reference day (the first 45,893 events of 25 Dec 2026 UTC, payload_json of orchestration_events). The design is sized and not written. The first step is tool output not stored in the event and restored on read from the turn item table; the second is dropping older updates of the same item where no reader needs them, which needs the listed readers read first. Then settle the two small started changes (the WAL age sync and the repeated tool update): keep only what a paired measurement shows as a gain. Also say what the change does to the time of a write and of opening a long thread, because smaller records must not make either slower.",
+  "state": "Cancelled",
+  "scope": [],
+  "constraints": [
+    "Many tool calls are slow, but the hillclimb covers every part of the project",
+    "Tests and measurements use their own data, never the data of an installed T3 Code",
+    "Only numbers and generic descriptions go into code, tests, commits and reports",
+    "A sum by span name mostly shows subscriptions that stay open; separate those from real work, and separate a command's own time from what T3 Code adds",
+    "No sudo, driver or system setting is changed",
+    "Run no repository-wide test suite; run the tests of what changed and `vp run check <paths>`",
+    "No database migration and no change that stops the official build of the same version from opening the database",
+    "Each accepted improvement is saved as its own diff",
+    "No GitHub Actions beyond the free allowance",
+    "After a goal is met, the next harder one is tried before stopping"
+  ],
+  "criteria": [
+    {
+      "text": "Replaying the reference events through the real store gives at most 40 MiB of event payload, measured the same way before (79.0) and after, and 25 MiB is tried next and either reached or shown with its reason not to be",
+      "blocking": true,
+      "dimension": "behavior"
+    },
+    {
+      "text": "The official build of the same version still opens the database written by the new code and shows the same history, proven by running its store code on that database, and a reconnecting client gets the same events and marks as before",
+      "blocking": true,
+      "dimension": "regressions"
+    },
+    {
+      "text": "The median and the 99th percentile of a stored event and of opening the largest threads are not worse than before",
+      "blocking": true,
+      "dimension": "regressions"
+    },
+    {
+      "text": "The path from a provider event to stored event, projection and message to the client, and the path that loads a long thread, are measured on a workload shaped like real use, and the largest costs found are reduced or shown not to be reducible safely",
+      "blocking": true,
+      "dimension": "behavior"
+    },
+    {
+      "text": "Every kept change has a before and after measurement of the same workload under the same conditions, repeated enough to tell the gain from noise. A change whose gain cannot be told from noise is undone and listed as tried",
+      "blocking": true,
+      "dimension": "behavior"
+    },
+    {
+      "text": "No behavior the user sees is lost: nothing dropped, delayed noticeably or shown stale, and recovery after a crash or restart keeps working. The existing tests of every changed part pass, and new tests cover only breaks nothing else would notice (docs/internals/15_testing.md)",
+      "blocking": true,
+      "dimension": "regressions"
+    },
+    {
+      "text": "Each improvement is its own small diff that applies on its own or names the one it needs, sits beside existing code instead of reshaping it, and could be offered to the original project as one bug fix. Check open and merged upstream pull requests for the same problem first and name any found, because helping an existing one is preferred",
+      "blocking": true,
+      "dimension": "scope"
+    },
+    {
+      "text": "The report ranks what was measured, what was improved, what was tried without gain and what is left with its expected size, and says which one or two improvements a strict maintainer would most likely accept as a fix",
+      "blocking": true,
+      "dimension": "behavior"
+    }
+  ],
+  "evidence": [
+    "Method and numbers before and after for each kept change",
+    "Commands run with their results",
+    "Diff size of each improvement in files and lines"
+  ],
+  "ownershipPaths": [
+    "apps/server/src/orchestration-v2",
+    "apps/server/src/persistence",
+    "packages/contracts/src",
+    "packages/shared/src"
+  ],
+  "dependencies": [],
+  "independentFrom": [],
+  "followUpOf": "assignment-0my3f1s16-qy6u",
+  "serves": [
+    "c1",
+    "c2"
+  ],
+  "specialist": {
+    "agentId": "a1c884b1fb332e73c",
+    "model": "opus",
+    "effort": "low",
+    "tier": "default",
+    "kind": "writer",
+    "dispatchedTier": "default",
+    "startedAt": "2026-12-25T20:47:07.096Z",
+    "finishedAt": "2026-12-25T21:57:54.232Z"
+  },
+  "result": "interrupted",
+  "usage": {
+    "input": 116,
+    "cacheRead": 14588400,
+    "cacheWrite": 352575,
+    "output": 74138,
+    "calls": 57,
+    "apiEquivalentUsd": 7.221504
+  },
+  "createdAt": "2026-12-25T20:47:07.096Z"
+}

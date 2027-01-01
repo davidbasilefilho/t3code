@@ -1,0 +1,71 @@
+{
+  "id": "assignment-0my7yivcw-u0ia",
+  "intentId": "intent-0my36y15s-0kax",
+  "intentRevision": 13,
+  "roleTask": "Worker.implementation",
+  "role": {
+    "name": "writer",
+    "kind": "writer",
+    "focus": "messages on a full disk"
+  },
+  "slug": "a-message-sent-in-t3-code-must-be",
+  "objective": "A message sent in T3 Code must be accepted quickly while another program fills the disk. On 28 Dec 2026, with the disk full of writes, orchestration.dispatchCommand went from 0.09 s to 2.4 s (median) and from 0.5 s to 64 s (95th percentile); COMMIT took up to 37 s, single SELECTs up to 71 s, sql.transaction up to 74 s (server trace). Messages and screenshots took very long to go through.\n\nKnown: SQLite in WAL with synchronous=NORMAL, so a commit does not sync; checkpoints already run on a second connection in a worker (packages/shared/src/nodeSqliteClient.ts, CHECKPOINT_FRAMES, WRITER_BACKSTOP_FRAMES), pragmas in apps/server/src/persistence/Sqlite.ts. Seen on btrfs on an encrypted disk with mq-deadline. Suspects, none proved: a write to the WAL waiting while the checkpoint worker syncs that same file; the first commit after the WAL resets, which does sync; writes throttled by the kernel's dirty limit; reads of pages that left the page cache (cache_size, mmap_size); many queries on the path of one message, each waiting its turn.\n\nFind which of them it is with a small and safe reproduction, then fix the cause with the smallest change that maintainers of the original would merge. Never fill the disk. Slow the file system down only for the process under test, for example with an LD_PRELOAD shim or strace fault delays on fsync, write and read of an isolated database, or with a cgroup I/O limit on your own scope if one is allowed without root. Use an isolated database. Durability stays: a power cut may lose what it can lose today and no more.\n\nRead AGENTS.md, docs/internals/02_effect-services.md and 16_performance-regressions.md first.\n\nDone: the cause shown by figures before and after under the same artificial slowness, the time without it no worse, focused tests and vp run check on the changed files passing. If no change in the app can help, say so with the figures; that is a good result too.",
+  "state": "Succeeded",
+  "scope": [],
+  "constraints": [],
+  "criteria": [
+    {
+      "text": "the cause is shown with figures before and after in the same scenario",
+      "blocking": true,
+      "dimension": "behavior"
+    },
+    {
+      "text": "focused tests and checks of the changed files pass",
+      "blocking": true,
+      "dimension": "tests"
+    }
+  ],
+  "evidence": [],
+  "ownershipPaths": [
+    "apps",
+    "packages"
+  ],
+  "dependencies": [],
+  "independentFrom": [],
+  "serves": [
+    "c2"
+  ],
+  "specialist": {
+    "agentId": "thread:delegated-task:command%3Amcp%3Af305300b-1032-4129-b5a4-d73f998beb38%3Adelegate-task%3A236aef47-67f6-4f23-869e-384dc16bf39d",
+    "model": "opus",
+    "effort": "low",
+    "tier": "default",
+    "kind": "writer",
+    "dispatchedTier": "default",
+    "startedAt": "2026-12-29T00:17:40.160Z",
+    "finishedAt": "2026-12-29T00:50:07.911Z"
+  },
+  "result": "The stall comes from disk syncs that SQLite runs inside a COMMIT while every other write waits. The fix in the shared SQLite client removed every such stall at realistic write rates, but not under an extreme one. I proved it with artificially slow syncs, not under a real disk flood.\n\n**What the live trace shows**\n- In the ten slowest writes I broke down, almost all of the time after getting the lock was the COMMIT itself (up to 36.8 s). The statements inside were fast.\n- The other slow writes, including the 60–74 s transactions, were mostly queueing behind that writer.\n\n**Why a COMMIT syncs despite `synchronous=NORMAL`**\n1. **Log restart.** When a checkpoint has emptied the write-ahead log, the next commit restarts it and must sync. The 30-second checkpoint did this to very short logs. The live log restarted twice in about 100 s, once after only about 690 frames.\n2. **Writer checkpoint.** When syncs are slow, the checkpoint worker never catches up, so the log grows to 20,000 frames. The writer then checkpoints inside a COMMIT, which cost two syncs, and the next commit cost a third. The live log file is 20,050 frames long, so it had reached that limit.\n\n**The other suspects**\n\n| Suspect | Finding |\n|---|---|\n| Log writes blocked by the worker's sync | Rarely, on a btrfs disk without a flood: 4 of 133 syncs held a write for more than half their length |\n| Kernel write throttling | Not tested; the dirty limit was only 256 MB, so it may still add delay |\n| Reads of pages dropped from memory | Not tested; one read took 10 s in the trace, and this change does not address it |\n| Many queries per message | Queueing amplifies the stall but does not cause it |\n\n**The change**\n- At the 30-second limit, the worker now only syncs a log shorter than 4,000 frames, without checkpointing it. That keeps the same power-cut target.\n- If that sync takes over 250 ms, checkpoints wait until the disk recovers or the log reaches 20,000 frames.\n- The writer's own fallback moves from 20,000 to 40,000 frames.\n\n**Before and after**, using the real client with every sync delayed by 3 s:\n\n| Scenario | Before | After |\n|---|---|---|\n| Writes with gaps, 270 s | 4 stalled writes, slowest message 3,004 ms | 0 stalled, 47 ms |\n| Steady writes, about 90 frames/s, 270 s | 3 stalled writes, slowest message 8,798 ms | 0 stalled, 100 ms |\n| Extreme, about 600 frames/s, 100 s | Slowest message 8,979 ms | 8,985 ms, reached later |\n| No delay, 60 s: median / 95th percentile / max | 2.7 / 13.9 / 37.8 ms | 2.7 / 13.0 / 22.7 ms |\n\nresult: The cause is syncs inside COMMIT under the single write lock; fixed in the shared SQLite client, with stalls gone at realistic rates under 3 s artificial syncs and no slowdown without them\nchanged: packages/shared/src/nodeSqliteClient.ts, packages/shared/src/nodeSqliteClient.test.ts\nchecks: `vp test run src/nodeSqliteClient.test.ts` in packages/shared, 28 passed; the same file with the original source and `-t WAL`, the new test failed (checkpointed 1, expected 0); `vp run check` on both changed files, exit 0; `vp test run src/persistence/Sqlite.test.ts src/persistence/DatabaseMaintenance.test.ts` in apps/server, exit 0, 11 passed; full suite left to CI\nblockers: none\nquestions: none\nnotes: The benchmark ran on an in-memory file system with an LD_PRELOAD shim delaying only the test process's syncs, so no disk was filled; the shim and benchmark are deleted. It drove the SQLite client, not a running server or orchestration.dispatchCommand. The log can now reach about 160 MB before the writer steps in (was about 80 MB); point reads were no slower with 40,000 frames. A disk slow enough for long enough, or a flood starting just as a checkpoint finishes, can still stall one commit. No power cut was simulated; durability is argued from the worker syncing the log on the same 30 s schedule. macOS and Windows were not run. Separate existing problem, not changed: on a brand-new database with a slow disk, the checkpoint worker can fail at start with \"database is locked\" and stay off until restart, leaving only the writer's fallback, which this change moves to 40,000 frames.\nevidence:\n1: same scenario before and after with 3 s syncs: gaps 4 stalled writes to 0 (slowest message 3,004 to 47 ms), steady 3 to 0 (8,798 to 100 ms); the sync log shows the writer thread syncing before and only the checkpoint thread after\n2: nodeSqliteClient.test.ts 28 passed, server persistence tests 11 passed, `vp run check` on both changed files exit 0; the new test fails on the original source\nc2: with no delay, message median 2.7 ms before and after, 95th percentile 13.9 to 13.0 ms, max 37.8 to 22.7 ms; point reads about 3.1–3.4 µs with a 40,000-frame log against 3.3–4.1 µs with an empty one\n",
+  "acceptance": {
+    "revision": 13,
+    "rationale": "Read the whole diff: it keeps the 30 second sync and moves only when checkpoints run; its 28 tests pass on the original's commit as well, and it composes with the other patches",
+    "criteria": [
+      {
+        "criterion": "the cause is shown with figures before and after in the same scenario",
+        "support": "same scenario before and after with 3 s syncs: gaps 4 stalled writes to 0 (slowest message 3,004 to 47 ms), steady 3 to 0 (8,798 to 100 ms); the sync log shows the writer thread syncing before and only the checkpoint thread after"
+      },
+      {
+        "criterion": "focused tests and checks of the changed files pass",
+        "support": "nodeSqliteClient.test.ts 28 passed, server persistence tests 11 passed, `vp run check` on both changed files exit 0; the new test fails on the original source"
+      }
+    ],
+    "evidence": [],
+    "goal": [
+      {
+        "criterion": "c2",
+        "support": "with no delay, message median 2.7 ms before and after, 95th percentile 13.9 to 13.0 ms, max 37.8 to 22.7 ms; point reads about 3.1–3.4 µs with a 40,000-frame log against 3.3–4.1 µs with an empty one"
+      }
+    ]
+  },
+  "createdAt": "2026-12-29T00:17:40.160Z"
+}

@@ -1,0 +1,83 @@
+{
+  "id": "assignment-0my8b5pne-a141",
+  "intentId": "intent-0my36y15s-0kax",
+  "intentRevision": 13,
+  "roleTask": "Worker.implementation",
+  "role": {
+    "name": "implementation worker",
+    "kind": "writer"
+  },
+  "slug": "record-the-before-and-after-video-for-a",
+  "objective": "Record the before and after video for a pull request to T3 Code (the original): a long thread with visuals that load late must open at its end and stay there. The fix is the last commit of this work tree (branch wip/77-video, commit 2a408394cd, web only); its parent shows the fault: a visual that shrinks to its first height moves the scroll position up, another one grows before the scroll event arrives, the list takes that for scrolling by hand, stops following, and the thread stays far above its end with the \"Scroll to end\" pill showing. It was reproduced in a real browser with a thread of about 1,700 items (4,253 and 6,173 px above the end before, 0 px after).\n\nWanted: before.mp4 and after.mp4 (H.264, 1280x800 or close, 6 to 15 seconds, small files) of the real web app opening the same thread with the same data and the same timing in both, showing where it lands; one still of each end state; the script that made them; and a short report.md with how it was driven, the distance from the end in pixels per run (at least three runs a side) and anything that was arranged to make the fault happen every time. The arrangement must be honest: real app code, a thread any user could have, no change of app code between the two besides the commit.\n\nRead the skills .agents/skills/record-feature-clip and test-t3-app first, and docs/operations/00_development.md. Use isolated data only, with invented content, and a headless browser.\n\nLimits: no check:changed and no whole-workspace check. Do not change the fix; if it fails in some run, report that instead.",
+  "state": "Succeeded",
+  "scope": [],
+  "constraints": [],
+  "criteria": [
+    {
+      "text": "before.mp4 shows the thread staying above its end and after.mp4 shows it at its end, same data and timing",
+      "blocking": true,
+      "dimension": "behavior"
+    },
+    {
+      "text": "only invented content is visible and no app code differs beyond the commit",
+      "blocking": true,
+      "dimension": "repo-standards"
+    },
+    {
+      "text": "report.md gives the distance from the end for at least three runs a side",
+      "blocking": true,
+      "dimension": "tests"
+    }
+  ],
+  "evidence": [],
+  "ownershipPaths": [],
+  "operationalResources": [
+    {
+      "kind": "local-path",
+      "target": "77-video"
+    }
+  ],
+  "dependencies": [],
+  "independentFrom": [],
+  "serves": [
+    "c2"
+  ],
+  "specialist": {
+    "agentId": "thread:delegated-task:command%3Amcp%3Aa3cbda69-eb30-41e7-ace2-3356efb7d363%3Adelegate-task%3A7900c36c-01f5-4766-a5f5-b75d99d700e0",
+    "host": "agy",
+    "model": "gemini-helium",
+    "effort": "high",
+    "tier": "default",
+    "kind": "writer",
+    "dispatchedTier": "default",
+    "startedAt": "2026-12-29T06:11:21.242Z",
+    "finishedAt": "2026-12-29T07:32:15.678Z"
+  },
+  "result": "result: Recorded before/after H.264 videos, end-state stills, scripts, and report.md showing parent f639fc460d stranded 4,956 px above the end with the \"Scroll to end\" pill showing and HEAD e34e9c0410 (identical patch to 2a408394cd) landing cleanly at 0 px with no pill.\nchanged: none in the repository (wrote only before.mp4, after.mp4, before.png, after.png, report.md, record.mjs, seed.mjs, visuals.mjs, proxy.mjs, vite.before.config.mjs, vite.after.config.mjs, run-all.sh, build.sh, before-src/, dist-before/, dist-after/, fixture.json, results.json, logs)\nchecks: git diff comparing 2a408394cd and e34e9c0410 (exit 0, IDENTICAL PATCH); grep noteContentHeight in dist-after vs dist-before (exit 0, present only in dist-after/assets/ReadOnlyThreadTimeline-NSZnU0nb.js); node Effect *Json schema validation of seeded isolated DB (exit 0, threads 1/1, runs 421/421, messages 842/842, turn_items 1688/1688 before final 5-visual re-seed of 1687 items); TRACE=1 run-all.sh (exit 0, 1m25s, record-final2.log: before 4956/0/4956 px, after 0/0/0 px); ffprobe on before.mp4 and after.mp4 (exit 0, H.264 yuv420p 1280x800 25fps, 12.12s/117KB and 12.00s/138KB); spot-checked stills and mid-frames; ps confirmed no stray 77-video server or Chrome processes; git status clean (exit 0)\nblockers: none\nquestions: none\nnotes: In record-final2.log, before runs #1 and #3 (plus earlier trace2.log) hit the exact 4067 -> 3677 -> 5557 shrink-then-grow clamp before the scroll event (4956 px, pill=true), while before #2 and after #1-#3 processed msg(2500) before dom(3677) (4067 -> 5947 -> 5557 -> 5997, ending at 0 px); this caveat is documented in report.md so a follow-up session can gate release on rendered height if 3/3 deterministic dip-then-grow hits are desired on after too. The local OS hostname appears in the sidebar thread card and right-panel header because the real server emits os.hostname(); no real repositories or threads appear. Final assistant text says \"six\" panels after consolidating to 5 visuals. No unit/CI checks run per assignment limits.\nevidence:\n1: before.mp4 (1280x800 H.264, 12.12s, 117221 bytes) and before.png show the thread staying 4956 px above end with the \"Scroll to end\" pill visible; after.mp4 (1280x800 H.264, 12.00s, 137803 bytes) and after.png show the same thread, data, and timing settling at 0 px with no pill (verified via record-final2.log, ffprobe, and inspected PNG frames).\n2: Isolated t3-home/demo-project with invented project \"Harbor Telemetry\", invented thread \"Latency audit and release report\", and 1687 invented items/5 synthetic HTML visuals (no real threads or repositories; only local OS hostname emitted by real server); git status is clean and dist-before differs from dist-after only in the 3 files from parent f639fc460d (noteContentHeight present only in dist-after).\n3: report.md records distance from end for 3 runs per side from record-final2.log (before: 4956 px [pill=true], 0 px [pill=false, race missed], 4956 px [pill=true]; after: 0 px, 0 px, 0 px [all pill=false]) and documents the exact setup, event traces, and limitations.\nc2: Measured on the real built web app under isolated local server/proxy: no app code modified, fix adds only cached contentLength tracking on LegendList size events; final recordings finished at 0 px (after) vs 4956 px above end (before #1/#3) with identical 1687-item thread and 8633 px settled scrollHeight.\n",
+  "acceptance": {
+    "revision": 13,
+    "rationale": "Both stills inspected: before lands 4,956 px above the end with the scroll pill, after lands at the end in all three runs.",
+    "criteria": [
+      {
+        "criterion": "before.mp4 shows the thread staying above its end and after.mp4 shows it at its end, same data and timing",
+        "support": "before.mp4 (1280x800 H.264, 12.12s, 117221 bytes) and before.png show the thread staying 4956 px above end with the \"Scroll to end\" pill visible; after.mp4 (1280x800 H.264, 12.00s, 137803 bytes) and after.png show the same thread, data, and timing settling at 0 px with no pill (verified via record-final2.log, ffprobe, and inspected PNG frames)."
+      },
+      {
+        "criterion": "only invented content is visible and no app code differs beyond the commit",
+        "support": "Isolated t3-home/demo-project with invented project \"Harbor Telemetry\", invented thread \"Latency audit and release report\", and 1687 invented items/5 synthetic HTML visuals (no real threads or repositories; only local OS hostname emitted by real server); git status is clean and dist-before differs from dist-after only in the 3 files from parent f639fc460d (noteContentHeight present only in dist-after)."
+      },
+      {
+        "criterion": "report.md gives the distance from the end for at least three runs a side",
+        "support": "report.md records distance from end for 3 runs per side from record-final2.log (before: 4956 px [pill=true], 0 px [pill=false, race missed], 4956 px [pill=true]; after: 0 px, 0 px, 0 px [all pill=false]) and documents the exact setup, event traces, and limitations."
+      }
+    ],
+    "evidence": [],
+    "goal": [
+      {
+        "criterion": "c2",
+        "support": "Measured on the real built web app under isolated local server/proxy: no app code modified, fix adds only cached contentLength tracking on LegendList size events; final recordings finished at 0 px (after) vs 4956 px above end (before #1/#3) with identical 1687-item thread and 8633 px settled scrollHeight."
+      }
+    ]
+  },
+  "createdAt": "2026-12-29T06:11:21.242Z"
+}

@@ -1,0 +1,64 @@
+{
+  "id": "assignment-0my7wdw9s-5i2y",
+  "intentId": "intent-0my36y15s-0kax",
+  "intentRevision": 13,
+  "roleTask": "Worker.implementation",
+  "role": {
+    "name": "writer",
+    "kind": "writer",
+    "focus": "compaction before the cache expires"
+  },
+  "slug": "t3-code-can-already-compact-an-idle",
+  "objective": "T3 Code can already compact an idle Claude thread two minutes before its prompt cache expires (setting \"before cache expires\"). Make the same setting work for Antigravity (agy) and Codex threads, so a long thread left idle is summarised while its history is still cheap to read.  Read AGENTS.md and docs/internals/03_providers.md first.\n\nWhere it lives: apps/server/src/orchestration-v2/IdleCompaction.ts and IdleCompactionService.ts (both are gated on the driver \"claudeAgent\"), resolveIdleCompaction and the instance setting in packages/contracts/src/settings.ts, promptCacheExpiresAt / promptCacheTtlMs in tokenUsage (filled only by ClaudeAdapter.ts), the settings texts in apps/web SettingsPanels.tsx, packages/client-runtime (contextWindow.ts, providerSettingsForm.ts) and both mobile clients, docs/user/providers-claude.md.\n\nFacts found on 28 Dec 2026:\n- Codex: OpenAI documents a minimum cache life of 30 minutes for GPT-5.6 and later; older models 5 to 10 minutes, so leave those out. The Codex server reports token usage with cached tokens, not an expiry. The adapter compacts through thread/compact/start.\n- agy: the maker publishes no cache life. Measured in real agy conversations: of 15 pauses of 5 to 51 minutes 13 kept the cache whole and 2 lost it (16 and 36 minutes); nothing longer was seen. Assume 30 minutes unless you find something better, and say in the code that it is an assumption from measurement.\n- agy reports no token usage to T3 Code: 0 of 99 recorded turns carry tokenUsage, so the size limit in idleCompactionWindow can never pass. Its own conversation database, <gemini dir>/antigravity-acp/conversations/<id>.db, holds per model request a protobuf in gen_metadata.data where field 1.4.2 is uncached input tokens, 1.4.5 cached input tokens, 1.4.3 output tokens, 1.9.10.4 the context limit. The server already reads agy's files for its usage page (look for the antigravity usage scan before writing a reader). First check whether the ACP agent reports usage in a way we ignore; prefer that. If reading the file is the only way, keep the reader small, read-only, tolerant of a changed format (no usage then), and only after a turn ends. A thread's context size then shows in the composer too; that is welcome if it comes for free.\n- agy compacts through its advertised command (compactViaAdvertisedCommand in AntigravityAdapter.ts); check that the running version really advertises \"compact\" to ACP clients, and say so if it does not.\n\nLimits: the behaviour for Claude does not change; other providers stay as they are; the setting's off state keeps doing nothing. Only one compaction per idle spell. Keep the difference between providers in the adapters (each fills the expiry it knows or assumes), so the generic code needs no list of providers if that can be avoided. The smallest change that does this, in the style around it, mergeable upstream. Update the user-facing texts, their translations (vp run i18n:generate, i18n:check) and the user docs that say Claude only.\n\nChecks: focused tests and vp run check on the changed paths. Add tests only where docs/internals/15_testing.md would keep them.\n\nDone: both providers compact in time in a test against the real service code, focused checks pass, and the report says what each adapter reports, what is assumed, whether agy's command was seen working against the real CLI, and what was not run.",
+  "state": "Succeeded",
+  "scope": [],
+  "constraints": [],
+  "criteria": [
+    {
+      "text": "idle Antigravity and Codex threads compact before their assumed cache life ends, Claude unchanged",
+      "blocking": true,
+      "dimension": "behavior"
+    },
+    {
+      "text": "focused tests and checks of the changed paths pass",
+      "blocking": true,
+      "dimension": "tests"
+    }
+  ],
+  "evidence": [],
+  "ownershipPaths": [
+    "apps",
+    "packages",
+    "docs"
+  ],
+  "dependencies": [],
+  "independentFrom": [],
+  "specialist": {
+    "agentId": "thread:delegated-task:command%3Amcp%3A71e18c6d-36c1-4838-81d3-7c7ee5ba8ce0%3Adelegate-task%3Ac23d3f5f-f72f-4870-b0ce-451511dc6172",
+    "host": "agy",
+    "model": "gemini-helium",
+    "effort": "high",
+    "tier": "default",
+    "kind": "writer",
+    "dispatchedTier": "default",
+    "startedAt": "2026-12-28T23:23:52.726Z",
+    "finishedAt": "2026-12-28T23:46:14.696Z"
+  },
+  "result": "result: Idle Antigravity and Codex threads compact before their assumed cache life ends; Claude unchanged.\nchanged: see commit d05826a on mine/76-compact-before-cache-expires\nchecks: IdleCompaction, settings and ProviderInstanceRegistry tests: 80 passed on the published branch; CodexAdapter context usage and AntigravityAdapter compaction tests passed; vp run check on the 38 changed files passed; i18n:check passed\nblockers: none\nevidence:\n1: IdleCompaction.test.ts confirms the service sends /compact inside the window for claudeAgent, codex and antigravity, and nothing when off; agy 1.6.4 ran /compact over ACP\n2: vp test run of the focused files exited 0 and vp run check on all changed files exited 0\n",
+  "acceptance": {
+    "revision": 13,
+    "rationale": "Diff read; focused tests pass on the published branch; translations written; real agy ran /compact over ACP.",
+    "criteria": [
+      {
+        "criterion": "idle Antigravity and Codex threads compact before their assumed cache life ends, Claude unchanged",
+        "support": "IdleCompaction.test.ts confirms the service sends /compact inside the window for claudeAgent, codex and antigravity, and nothing when off; agy 1.6.4 ran /compact over ACP"
+      },
+      {
+        "criterion": "focused tests and checks of the changed paths pass",
+        "support": "vp test run of the focused files exited 0 and vp run check on all changed files exited 0"
+      }
+    ],
+    "evidence": []
+  },
+  "createdAt": "2026-12-28T23:17:48.832Z"
+}

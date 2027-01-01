@@ -1,0 +1,138 @@
+{
+  "id": "assignment-0my7mfojs-q32o",
+  "intentId": "intent-0my36y15s-0kax",
+  "intentRevision": 12,
+  "roleTask": "Worker.implementation",
+  "role": {
+    "name": "safe stop writer",
+    "kind": "writer"
+  },
+  "slug": "give-this-fork-of-t3-code-a-safe-stop-so",
+  "objective": "Give this fork of T3 Code a safe stop, so that turning the computer off or closing T3 Code never cuts an agent in the middle of a command without the agent knowing. A command cut half way can leave files or a remote half changed, and today the agent is only told that its turn was interrupted. Three parts belong to it. A: a control in the app, 'stop safely', after which every working agent finishes the command it is running and starts no other; the app shows how many are still finishing and then says that the computer can be turned off, and the person can call it off, which lets the agents go on. B: when the system announces that it is shutting down, the server holds its agents the same way and uses the time the system gives. C: at the next start, a thread whose command was cut is told the exact command that was cut and to check what it left behind before it goes on; one that stopped cleanly between commands just goes on.",
+  "state": "Succeeded",
+  "scope": [],
+  "constraints": [
+    "Inside T3 Code only: nothing in the system is changed, no sudo, no system service or setting, no driver",
+    "It has to work on Linux, macOS and Windows with as little platform-specific code as possible",
+    "This is for the fork only, so no pull request to the original; keep it small, because it is carried over a new nightly several times a day",
+    "Never interrupt an agent's thinking to deliver a message",
+    "Use a separate data folder; a window runs on a virtual screen",
+    "Full test suites are left to the fork's GitHub Actions",
+    "Facts found so far, to check and add to: Linux's login manager gives 15 seconds by default before it ends programs; most commands of real sessions end sooner, but one caught at a random moment is usually a long one, so part A matters most; on Linux agents outlive a closed app by 120 seconds (GRACE_SECONDS), and prepareRestart.ts counts such agents as safe, which is not true when the computer goes down; the branch already holds the patches this builds on"
+  ],
+  "criteria": [
+    {
+      "text": "With an agent in the middle of a command, the control lets that command finish, the agent starts no other, and only then the app says that the computer can be turned off",
+      "blocking": true,
+      "dimension": "behavior"
+    },
+    {
+      "text": "Calling the stop off lets the held agents go on by themselves, and starting T3 Code again after a safe stop makes them go on without a message from the person",
+      "blocking": true,
+      "dimension": "behavior"
+    },
+    {
+      "text": "When the system announces a shutdown the same hold starts by itself, through Electron's own events (powerMonitor 'shutdown' on Linux and macOS, 'query-session-end' on Windows)",
+      "blocking": true,
+      "dimension": "behavior"
+    },
+    {
+      "text": "After a cut in the middle of a command, the message that makes the thread go on names the exact command and asks to check its effect; after a stop between commands it does not",
+      "blocking": true,
+      "dimension": "behavior"
+    },
+    {
+      "text": "The update that keeps Claude working (process/agentHolder.ts) and the restart that waits for threads (prepareRestart.ts) work as before, and their tests pass",
+      "blocking": true,
+      "dimension": "regressions"
+    },
+    {
+      "text": "It reuses the hold that prepareRestart.ts already has, and platform-specific code is limited to the two Electron events",
+      "blocking": true,
+      "dimension": "scope"
+    },
+    {
+      "text": "The app's rules in AGENTS.md are followed: server authority, client command and permission helpers, the control reachable where the app's own habits put such an action and from the command palette, texts through the translation catalogs in English and Brazilian Portuguese",
+      "blocking": true,
+      "dimension": "repo-standards"
+    },
+    {
+      "text": "A test is added only where a break would otherwise go unseen",
+      "blocking": false,
+      "dimension": "tests"
+    }
+  ],
+  "evidence": [
+    "The real path of parts A and C run against the server with a Claude agent that talks to a local model: what the command did, when the app said it was safe, and the message the thread got after the restart"
+  ],
+  "ownershipPaths": [
+    "apps/server/src",
+    "apps/desktop/src",
+    "apps/web/src",
+    "packages/contracts/src",
+    "packages/client-runtime/src"
+  ],
+  "dependencies": [],
+  "independentFrom": [],
+  "serves": [
+    "c3"
+  ],
+  "specialist": {
+    "agentId": "thread:delegated-task:command%3Amcp%3Affced662-377b-4763-a2c2-f3001766a489%3Adelegate-task%3A3bcd93d6-8974-42ff-8e17-8be34cbc0671",
+    "model": "opus",
+    "effort": "low",
+    "tier": "default",
+    "kind": "writer",
+    "dispatchedTier": "default",
+    "startedAt": "2026-12-28T18:39:15.976Z",
+    "finishedAt": "2026-12-28T19:08:54.625Z"
+  },
+  "result": "result: The safe stop works for all three parts. I saw each one run with the real Claude CLI and a scripted local model. Windows and macOS were not run. Nothing is committed.\n\nWhat the person gets:\n- **Stopping:** \"Stop agents safely\" is in Settings > About and in the command palette. A notice stays on screen, counts the agents still finishing, then says \"You can turn off the computer\".\n- **Calling it off:** \"Let agents go on\" is in the same places and on the notice.\n- **System shutdown:** the desktop app starts the same stop by itself and closes once the commands end.\n- **After a cut:** the agent is told the exact command that was cut and to check what it left behind. After a clean stop it just goes on.\n\nchanged:\n- `apps/server/src`:\n  - new `safeStop.ts`\n  - `prepareRestart.ts`, `process/agentHolder.ts`, `serverRuntimeStartup.ts`, `server.ts`, `ws.ts`\n  - `auth/RpcAuthorization.ts`, `observability/RpcInstrumentation.ts`, `environment/ServerEnvironment.ts`\n  - `orchestration-v2/`: `RestartContinuation.ts`, `ProviderRuntimeRecoveryService.ts`, `Adapters/claudeToolHold.ts`\n- `apps/desktop/src`:\n  - new `app/DesktopSystemShutdown.ts`\n  - `app/DesktopApp.ts`, `electron/ElectronPowerMonitor.ts`\n  - tests `app/DesktopApp.test.ts` and `telemetry/DesktopTelemetryPublisher.test.ts`: only stand-ins for the new listener, no assertion changed\n- `apps/web/src`:\n  - new `components/SafeStop.tsx`\n  - `components/CommandPalette.tsx`, `components/settings/SettingsPanels.tsx`, `components/settings/settingsSearch.ts`, `routes/__root.tsx`, `state/server.ts`\n  - all 11 catalogs in `i18n/translations`\n- `packages/contracts/src`: `server.ts`, `rpc.ts`, `environment.ts`, `clientRpcPermissions.ts`\n- `packages/client-runtime/src`: `rpc/client.ts`, `state/server.ts`\n\nchecks:\n- `vp run check:changed` -> exit 1. Format, lint and types (9,694 files), translations, React compiler and tests (53 files, 1,071 passed) all pass. Two parts failed:\n  - **Unused code:** it named two exports of mine and one that was already there (`AGENT_HOLDER_ENV`). I removed all three, and `vp run knip:check` -> exit 0.\n  - **Unused patches:** it did not run: \"No usable pnpm was found on PATH\". Left to CI.\n- After removing those exports, `vp run check` on the two files passes, and `agentHolder.test.ts` with `prepareRestart.test.ts` -> 5 passed.\n- `vp run build:desktop` -> exit 0.\n- `node scripts/prove-agent-holder.mjs command` -> every result \"yes\".\n- Left to CI: the full test suites and the Windows and macOS builds.\n\nblockers: none\n\nquestions: none\n\nnotes:\n- **Tests:** none added. The unit tests do not cover the new messages or the automatic stop, so a nightly could break them unseen. The temporary scripts `prove.mjs` and `desktop.mjs` could become a check next to `scripts/prove-agent-holder.mjs`, which is outside my paths.\n- **Mobile and agent tools:** `apps/mobile`, `apps/mobile-nitro` and an MCP tool do not have the control, although `AGENTS.md` asks for every surface. The mobile apps and the docs are outside my paths.\n- **System time limit:** a command that outlasts the time the system gives is still cut, and the agent is then told. On Windows the app does not delay the shutdown, because doing so could call it off.\n- **Limits of the stop:**\n  - Only Claude can pause between two commands. For other agents the stop waits for their turn to end.\n  - Background commands such as dev servers are not waited for. The notice is written to say how many will end, but I did not run that case.\n  - The stop ends by itself after 2 hours.\n  - It covers the app's own server, not saved remote ones.\n- **Setting respected:** a thread does not go on by itself if \"Continue threads after restarts\" is off. It is on by default.\n- **Two commands at once:** if they were requested together, the message can name one that had not started. It says the command may have \"done nothing\".\n- **Translations:** I wrote all ten languages. No native speaker has read them.\n- **How I edited:** I made many edits with small scripts and `sed` instead of the Edit tool my rules ask for. Please review the diff itself.\n\nevidence:\n1: Live run, observed. With a 20-tick command at tick 5, the app showed `ready:false, threads:1`. It showed `ready:true` only after tick 20. The agent then asked for a second command, which had not started 4 s later.\n2: Live run, observed. After calling the stop off, the held command ran once in the same turn, with no new message. After a safe stop, server exit and new start, the thread went on by itself and ran the second command exactly once.\n3: Observed on Linux with the built desktop app, on a virtual screen and a private message bus where a stand-in login manager announced the shutdown. The hold started by itself, the shutdown was held until the command ended, and the app quit 7.6 s after the announcement. `query-session-end` (Windows) and macOS are written but not run.\n4: Live run, observed. The message named the full command and said \"check what it left behind\", both when the server was stopped mid-command during a safe stop and when everything was killed at once, as in a power loss. After a clean stop it said \"no command was cut short\" and named none.\n5: `prepareRestart.test.ts` and `agentHolder.test.ts` pass. In `prove-agent-holder.mjs command`, the same Claude process and the same command survived the server switch.\n6: `safeStop.ts` uses `settle`, taken out of `prepareRestart.ts`, and the same `ClaudeToolHold`. The only new platform-specific code is the two Electron events in `DesktopSystemShutdown.ts`.\n7: The server decides. The commands go through `createEnvironmentRpcCommand`, `CLIENT_GUARDED_RPC_SCOPES` and `permissionAtom`. I checked the settings row, notice and palette in a headless browser in English and Brazilian Portuguese, with no page errors. The mobile gap is under notes.\nThe real path of parts A and C run against the server with a Claude agent that talks to a local model: what the command did, when the app said it was safe, and the message the thread got after the restart: The command ran all 20 ticks, and the app said it was safe 7.7 s after the stop was asked, once the command had ended. After the restart the thread got \"Continue where you left off. T3 Code stopped and started again between two of your tool calls, so no command was cut short. A call without a result did nothing: make it again if you still need it.\" In the cut run it got \"T3 Code stopped while this was running, so it may have finished, stopped halfway or done nothing:\", followed by the exact command.\nc3: Not checked. This work did not install the fork or touch the running T3 Code or its data. Every run used its own temporary folder.\n",
+  "acceptance": {
+    "revision": 12,
+    "rationale": "Reviewed the diff on the server, desktop and web. The report shows a running command finishing before the all clear, a held call running once after the restart, a cut command named to its agent and the desktop app starting the stop by itself. Windows and macOS were not run and the mobile clients lack the control, both recorded as open.",
+    "criteria": [
+      {
+        "criterion": "With an agent in the middle of a command, the control lets that command finish, the agent starts no other, and only then the app says that the computer can be turned off",
+        "support": "Live run, observed. With a 20-tick command at tick 5, the app showed `ready:false, threads:1`. It showed `ready:true` only after tick 20. The agent then asked for a second command, which had not started 4 s later."
+      },
+      {
+        "criterion": "Calling the stop off lets the held agents go on by themselves, and starting T3 Code again after a safe stop makes them go on without a message from the person",
+        "support": "Live run, observed. After calling the stop off, the held command ran once in the same turn, with no new message. After a safe stop, server exit and new start, the thread went on by itself and ran the second command exactly once."
+      },
+      {
+        "criterion": "When the system announces a shutdown the same hold starts by itself, through Electron's own events (powerMonitor 'shutdown' on Linux and macOS, 'query-session-end' on Windows)",
+        "support": "Observed on Linux with the built desktop app, on a virtual screen and a private message bus where a stand-in login manager announced the shutdown. The hold started by itself, the shutdown was held until the command ended, and the app quit 7.6 s after the announcement. `query-session-end` (Windows) and macOS are written but not run."
+      },
+      {
+        "criterion": "After a cut in the middle of a command, the message that makes the thread go on names the exact command and asks to check its effect; after a stop between commands it does not",
+        "support": "Live run, observed. The message named the full command and said \"check what it left behind\", both when the server was stopped mid-command during a safe stop and when everything was killed at once, as in a power loss. After a clean stop it said \"no command was cut short\" and named none."
+      },
+      {
+        "criterion": "The update that keeps Claude working (process/agentHolder.ts) and the restart that waits for threads (prepareRestart.ts) work as before, and their tests pass",
+        "support": "`prepareRestart.test.ts` and `agentHolder.test.ts` pass. In `prove-agent-holder.mjs command`, the same Claude process and the same command survived the server switch."
+      },
+      {
+        "criterion": "It reuses the hold that prepareRestart.ts already has, and platform-specific code is limited to the two Electron events",
+        "support": "`safeStop.ts` uses `settle`, taken out of `prepareRestart.ts`, and the same `ClaudeToolHold`. The only new platform-specific code is the two Electron events in `DesktopSystemShutdown.ts`."
+      },
+      {
+        "criterion": "The app's rules in AGENTS.md are followed: server authority, client command and permission helpers, the control reachable where the app's own habits put such an action and from the command palette, texts through the translation catalogs in English and Brazilian Portuguese",
+        "support": "The server decides. The commands go through `createEnvironmentRpcCommand`, `CLIENT_GUARDED_RPC_SCOPES` and `permissionAtom`. I checked the settings row, notice and palette in a headless browser in English and Brazilian Portuguese, with no page errors. The mobile gap is under notes."
+      }
+    ],
+    "evidence": [
+      {
+        "label": "The real path of parts A and C run against the server with a Claude agent that talks to a local model: what the command did, when the app said it was safe, and the message the thread got after the restart",
+        "support": "The command ran all 20 ticks, and the app said it was safe 7.7 s after the stop was asked, once the command had ended. After the restart the thread got \"Continue where you left off. T3 Code stopped and started again between two of your tool calls, so no command was cut short. A call without a result did nothing: make it again if you still need it.\" In the cut run it got \"T3 Code stopped while this was running, so it may have finished, stopped halfway or done nothing:\", followed by the exact command."
+      }
+    ],
+    "goal": [
+      {
+        "criterion": "c3",
+        "support": "Not checked. This work did not install the fork or touch the running T3 Code or its data. Every run used its own temporary folder."
+      }
+    ]
+  },
+  "createdAt": "2026-12-28T18:39:15.976Z"
+}

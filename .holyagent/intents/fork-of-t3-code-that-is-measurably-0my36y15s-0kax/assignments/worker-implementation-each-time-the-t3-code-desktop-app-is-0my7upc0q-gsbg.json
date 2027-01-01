@@ -1,0 +1,92 @@
+{
+  "id": "assignment-0my7upc0q-gsbg",
+  "intentId": "intent-0my36y15s-0kax",
+  "intentRevision": 13,
+  "roleTask": "Worker.implementation",
+  "role": {
+    "name": "writer",
+    "kind": "writer",
+    "focus": "threads that open at their end"
+  },
+  "slug": "each-time-the-t3-code-desktop-app-is",
+  "objective": "Each time the T3 Code desktop app is reopened, the open thread jumps up and down while it loads and is left in the middle of its history, far above the end, with the 'Scroll to end' button showing. It should open at the end of the conversation and stay there. Seen on a thread with about 1,700 items and several inline HTML visuals (html_render frames), with eight threads working. First suspect, not proved: heights that arrive late, such as those of the visuals. Upstream pull request 67245 (a jump when a message is sent in a long thread) is already in this version. Reproduce it first in a real browser against the web app with data like that (the test-t3-app skill and `vp run scenarios:prove` in docs/internals/15_testing.md help), find the cause, and fix that cause with the smallest change. A person who scrolls up while it loads must not be pulled back down, and going back to a thread already read keeps its place as today. Check whether apps/mobile and apps/mobile-nitro share the cause.",
+  "state": "Succeeded",
+  "scope": [],
+  "constraints": [
+    "Run anything live with its own data folder, as measure/beside/beside.mjs on fork/sync does, never with the data of an installed T3 Code",
+    "Use a virtual screen or a headless browser",
+    "Read AGENTS.md and the internal docs it names for the area. Add a test only if it clears the bar in docs/internals/15_testing.md. No full-suite runs; GitHub runs those."
+  ],
+  "criteria": [
+    {
+      "text": "A reproduction that fails before and passes after: a long thread with late-growing visuals opens at the end and stays there, with the scroll position recorded over the load",
+      "blocking": true,
+      "dimension": "behavior"
+    },
+    {
+      "text": "Scrolling up during load is respected, a remembered reading place still works, and the existing tests of the touched files pass with vp run check",
+      "blocking": true,
+      "dimension": "regressions"
+    },
+    {
+      "text": "The change could be offered to the original as one bug fix; if it does not reproduce, report what was tried and measured instead of guessing a fix",
+      "blocking": false,
+      "dimension": "scope"
+    }
+  ],
+  "evidence": [],
+  "ownershipPaths": [
+    "apps/web/src",
+    "packages/client-runtime/src",
+    "apps/mobile/src",
+    "apps/mobile-nitro/src"
+  ],
+  "dependencies": [],
+  "independentFrom": [],
+  "serves": [
+    "c2",
+    "c5"
+  ],
+  "specialist": {
+    "agentId": "thread:delegated-task:command%3Amcp%3A71e18c6d-36c1-4838-81d3-7c7ee5ba8ce0%3Adelegate-task%3A81a6e311-7f5e-4e96-90ea-33a8ad581732",
+    "host": "agy",
+    "model": "gemini-helium",
+    "effort": "high",
+    "tier": "default",
+    "kind": "writer",
+    "dispatchedTier": "default",
+    "startedAt": "2026-12-28T22:30:43.226Z",
+    "finishedAt": "2026-12-28T23:58:09.826Z"
+  },
+  "result": "result: A long thread with late visuals opens at its end and stays there; scrolling by hand is respected.\nchanged: MessagesTimeline.tsx, timelineScrollTarget.ts, timelineViewport.ts, timelineScrollTarget.test.ts on mine/77-thread-opens-at-its-end\nchecks: 16 tests of the touched files passed, vp run check on the 4 files passed, 15 rerun on the published branch\nblockers: none\nevidence:\n1: before the fix a real browser ended 4253 and 6173 px above the end with the pill showing; after it, the same order of events and three loaded runs ended at 0 px\n2: scrolling up by wheel and through a frame during load stayed where it was put, and a remembered reading position came back\n3: three source files and one test case; the two mobile clients do not share the cause\nc2: one cached arithmetic read per size change, no forced layout\nc5: the existing tests of the three files pass; no third-party patch added\n",
+  "acceptance": {
+    "revision": 13,
+    "rationale": "Diff read; the reproduction in a real browser failed before and passed after; tests rerun on the published branch.",
+    "criteria": [
+      {
+        "criterion": "A reproduction that fails before and passes after: a long thread with late-growing visuals opens at the end and stays there, with the scroll position recorded over the load",
+        "support": "before the fix a real browser ended 4253 and 6173 px above the end with the pill showing; after it, the same order of events and three loaded runs ended at 0 px"
+      },
+      {
+        "criterion": "Scrolling up during load is respected, a remembered reading place still works, and the existing tests of the touched files pass with vp run check",
+        "support": "scrolling up by wheel and through a frame during load stayed where it was put, and a remembered reading position came back"
+      },
+      {
+        "criterion": "The change could be offered to the original as one bug fix; if it does not reproduce, report what was tried and measured instead of guessing a fix",
+        "support": "three source files and one test case; the two mobile clients do not share the cause"
+      }
+    ],
+    "evidence": [],
+    "goal": [
+      {
+        "criterion": "c2",
+        "support": "one cached arithmetic read per size change, no forced layout"
+      },
+      {
+        "criterion": "c5",
+        "support": "the existing tests of the three files pass; no third-party patch added"
+      }
+    ]
+  },
+  "createdAt": "2026-12-28T22:30:43.226Z"
+}

@@ -1,0 +1,102 @@
+{
+  "id": "assignment-0my7upbn5-xtt6",
+  "intentId": "intent-0my36y15s-0kax",
+  "intentRevision": 13,
+  "roleTask": "Worker.implementation",
+  "role": {
+    "name": "writer",
+    "kind": "writer",
+    "focus": "commands that survive a restart of the server"
+  },
+  "slug": "when-a-setting-network-access-is-the-one",
+  "objective": "When a setting (network access is the one seen) or an update restarts the T3 Code desktop app, the agents live on, but two things break. Fix both at their cause. (1) The new server stops heavy commands whose agent it takes over. stopLeftoverAgents in apps/server/src/process/agentScope.ts stops every scope in the agents' slice whose unit is not that of an agent taken over; a command started with `systemd-run --user --scope --slice-inherit` has a scope of its own there, so it is killed although its agent lives. The scope of a command whose agent is taken over has to stay (its processes carry the agent's thread in their environment); scopes of agents that are gone still have to stop, so two copies of a session never work in one folder. (2) The app does not come back: DesktopLifecycle.relaunch in apps/desktop/src/app/DesktopLifecycle.ts starts process.execPath, which lies inside the AppImage mount that is gone by then, and the relauncher dies with SIGBUS; it has to start the APPIMAGE file, as ElectronUpdater.ts and DesktopWaylandOutputWorker.ts do. Also check whether every setting that restarts the app goes through the same careful restart as an update (scripts/prove-agent-holder.mjs shows how the takeover is proved), and fix it where it does not. Then look at a reported failure around such a restart: a Bash call was refused in two threads with 'The SDK host reconnected before its PreToolUse hook answered, so this tool call was not executed'. Find out whether our takeover causes it; fix it if the change is small, otherwise report the cause and the choices.",
+  "state": "Succeeded",
+  "scope": [],
+  "constraints": [
+    "Run anything live with its own data folder, as measure/beside/beside.mjs on fork/sync does, never with the data of an installed T3 Code",
+    "Use a virtual screen or a headless browser",
+    "Read AGENTS.md and the internal docs it names for the area. Add a test only if it clears the bar in docs/internals/15_testing.md. No full-suite runs; GitHub runs those."
+  ],
+  "criteria": [
+    {
+      "text": "With a real takeover (own data folder), a command in its own scope goes on when its agent is taken over, and one whose agent is gone is stopped; shown by a run before and after the change",
+      "blocking": true,
+      "dimension": "behavior"
+    },
+    {
+      "text": "Relaunch on Linux from an AppImage names the AppImage file; other platforms, unpacked and development runs behave as before",
+      "blocking": true,
+      "dimension": "behavior"
+    },
+    {
+      "text": "Existing tests of the touched files pass, and vp run check passes on the changed files",
+      "blocking": true,
+      "dimension": "regressions"
+    },
+    {
+      "text": "The relaunch fix stands apart from the server fix so it can go to the original by itself, since that defect is there too; no other cleanup",
+      "blocking": false,
+      "dimension": "scope"
+    }
+  ],
+  "evidence": [],
+  "ownershipPaths": [
+    "apps/server/src/process",
+    "apps/server/src/prepareRestart.ts",
+    "apps/desktop/src",
+    "scripts/prove-agent-holder.mjs",
+    "apps/server/src/orchestration-v2/Adapters"
+  ],
+  "dependencies": [],
+  "independentFrom": [],
+  "serves": [
+    "c3",
+    "c5"
+  ],
+  "specialist": {
+    "agentId": "thread:delegated-task:command%3Amcp%3A71e18c6d-36c1-4838-81d3-7c7ee5ba8ce0%3Adelegate-task%3Ac61d1819-8751-4790-8e9d-db7524d52c52",
+    "host": "agy",
+    "model": "gemini-helium",
+    "effort": "high",
+    "tier": "default",
+    "kind": "writer",
+    "dispatchedTier": "default",
+    "startedAt": "2026-12-28T22:30:42.737Z",
+    "finishedAt": "2026-12-28T23:23:49.799Z"
+  },
+  "result": "result: Fixed leftover-scope cleanup to preserve command scopes belonging to taken-over agents, fixed Linux AppImage relaunch in DesktopLifecycle to pass the APPIMAGE file path, verified all settings restarts share the same backend SIGTERM/detach path as updates, and traced the PreToolUse reconnect refusal to the Claude Agent SDK's initialize ordering on takeover.\nchanged: apps/desktop/src/app/DesktopLifecycle.ts, apps/desktop/src/app/DesktopLifecycle.test.ts, apps/server/src/process/agentScope.ts, apps/server/src/process/agentScope.test.ts, scripts/prove-agent-holder.mjs\nchecks:\n- `vp i --frozen-lockfile`: exit 0, installed dependencies in 3m 44s.\n- `node scripts/prove-agent-holder.mjs scope` (before agentScope.ts fix): exit 1, `yes same CLI process`, `NO same command process` (command exited with code 143 / SIGTERM when the new server started), `yes gone agent scope was stopped`.\n- `node scripts/prove-agent-holder.mjs scope` (after agentScope.ts fix, before the Effect.filter -> for-loop type fix): exit 0, `yes same CLI process`, `yes same command process`, `yes gone agent scope was stopped`, `yes command ran once, every tick in order`, `yes one start of the command`, `yes answer whole and in order on the new server`, `yes last run completed`, `yes nothing left running`, `yes idle CLI ended with the last server`.\n- `nice -n 10 ./node_modules/.bin/vp test run apps/desktop/src/app/DesktopLifecycle.test.ts apps/server/src/process/agentScope.test.ts`: exit 0, 2 files passed (32/32 tests: DesktopLifecycle 7/7, agentScope 25/25).\n- `./node_modules/.bin/vp fmt apps/server/src/process/agentScope.ts` + `nice -n 10 ./node_modules/.bin/vp run check apps/desktop/src/app/DesktopLifecycle.ts apps/desktop/src/app/DesktopLifecycle.test.ts apps/server/src/process/agentScope.ts apps/server/src/process/agentScope.test.ts scripts/prove-agent-holder.mjs` + `nice -n 10 ./node_modules/.bin/vp test run apps/server/src/process/agentScope.test.ts`: exit 0, all 5 files formatted with 0 warnings/lint/type errors, and agentScope.test.ts 25/25 passed.\n- Left to CI: full repo test suite and live packaged AppImage desktop restart test.\nblockers: none\nquestions: Which option do you want for the PreToolUse reconnect message on takeover (see notes): (a) accept Claude Code's built-in retry message, (b) wait for in-flight PreToolUse hook_callbacks to be answered before `agentHolder.detach()` closes stdin (narrows the race, does not cover hooks sent during the gap between servers), or (c) patch the SDK to allow replayed `hook_callback` handling before `initialize`?\nnotes:\n- Settings restart audit: `localEnvironmentEnabled` (`apps/desktop/src/ipc/methods/localEnvironment.ts:29`), `serverExposureMode` (`apps/desktop/src/ipc/methods/serverExposure.ts:38`), `tailscaleServeEnabled` (`apps/desktop/src/ipc/methods/serverExposure.ts:53`), `wslBackendEnabled`, `wslDistro`, `wslOnly` (`apps/desktop/src/ipc/methods/wsl.ts:65,87,106`), and channel switch (`apps/desktop/src/app/DesktopApp.ts:445`) all call `DesktopLifecycle.relaunch`, which calls `requestDesktopShutdownAndWait()` -> `stopAllPoolInstances()` -> `instance.stop({ timeout: DesktopBackendManager.BACKEND_QUIT_STOP_TIMEOUT })` (SIGTERM, 5s grace + 2s). That triggers the same `layerLeaveAgents` (`holders.detach` + 50ms) shutdown path as `DesktopUpdates.ts:1219`. Differences from `DesktopUpdates.ts`: `relaunch` does not write `desktop-update-restart` (used by `updateHandoff.desktopUpdateRestartPending` for relay/tunnel preservation across the 1-minute restart window) and does not call `sshEnvironment.closeAllTunnels` explicitly before `electronApp.exit(0)`. Neither affects agent takeover, so no change was made to keep scope minimal.\n- `PreToolUse` reconnect error (`\"The SDK host reconnected before its PreToolUse hook answered, so this tool call was not executed. No one denied it; retry the same tool call.\"`): yes, our takeover causes it. Verified in `/usr/lib/claude-code/claude` (2.1.358) and `apps/server/node_modules/@anthropic-ai/claude-agent-sdk/sdk.mjs` (offset 1378514): the SDK blocks dispatching every `hook_callback` until `this.initializeHasBeenWritten` is true (`await this.initializeWritten`). So any `PreToolUse` `hook_callback` that was unanswered when the old server detached or arrived during the gap before the new server attached cannot be answered before the new server sends `initialize`, causing Claude Code to abort that tool call with its built-in retry message. Left unpatched here because eliminating it completely requires either changing SDK `initialize` ordering or tolerating the gap, while waiting in `detach()` only shrinks the window.\n- `DesktopLifecycle.relaunch` passes `environment.appImagePath.value` directly as `execPath` on Linux when `Option.isSome(environment.appImagePath)` (matching `DesktopLifecycle.ts:371` and `DesktopClerk.ts:138`). Unlike `ElectronUpdater.ts` and `DesktopWaylandOutputWorker.ts`, it does not wrap the exec in `bash -p -c CLOSE_INHERITED_FDS_THEN_EXEC`, since `electronApp.relaunch` expects the executable path directly; if Electron leaks non-`O_CLOEXEC` AppImage keepalive fds across `app.relaunch`, the old FUSE mount could linger until exit (not verified on a live AppImage here).\n- `scripts/prove-agent-holder.mjs scope` was run before the syntax-only refactor in `apps/server/src/process/agentScope.ts` that replaced `Effect.filter(...)` with a plain `for` loop to satisfy `vp run check` typing; logic is identical and `agentScope.test.ts` passed 25/25 after the refactor.\n- A leftover CLI process (`3458858`) from the first aborted `scope` run (caused by `systemd-run` expanding `$$` in inline arguments before switching to helper scripts) was terminated cleanly with `kill -TERM 3458858`.\n- Note on `agentScope.ts` filtering: scopes matching `AGENT_SCOPE_PATTERN` (`/^t3code-(.+)-[0-9a-f]{8}\\.scope$/`) that are not in `holders.inherited` are always stopped even if a process carries a held `T3CODE_THREAD_ID`, preventing duplicate agent scopes for the same thread. Other `.scope`s (such as `systemd-run --user --scope --slice-inherit`) are kept iff at least one PID in `cgroup.procs` has a `T3CODE_THREAD_ID` in `heldThreads`.\n- `apps/server/src/process/agentScope.ts` uses `AGENT_THREAD_ENV` imported from `../preview/PortScanner.ts` (no import cycle).\n- Work is left uncommitted (`wip/74-commands-survive-restart`).\nevidence:\n1: Before fix, `node scripts/prove-agent-holder.mjs scope` exited 1 with `NO same command process`, `Error: Exit code 143`, and `yes gone agent scope was stopped` (command 3464561@1859357 killed on takeover while gone scope 3465363@1859796 stopped). After fix, `node scripts/prove-agent-holder.mjs scope` exited 0 with `yes same CLI process`, `yes same command process`, and `yes gone agent scope was stopped`; unit test `keeps command scopes of taken-over agents and stops the rest` in apps/server/src/process/agentScope.test.ts also passed after the final loop refactor (25/25).\n2: apps/desktop/src/app/DesktopLifecycle.ts:251-259 passes `environment.appImagePath.value` when `environment.platform === \"linux\" && Option.isSome(environment.appImagePath)` and leaves `channelSwitch?.execPath`, `environment.isDevelopment` exit 75, non-Linux platforms, and unpacked Linux (`Option.none()`) on `HostProcess.ExecutablePath`; verified by apps/desktop/src/app/DesktopLifecycle.test.ts (7/7 passed: Linux unpacked, Linux AppImage, and macOS with AppImage env).\n3: `./node_modules/.bin/vp test run apps/desktop/src/app/DesktopLifecycle.test.ts apps/server/src/process/agentScope.test.ts` exited 0 (32/32 passed), and after the final `agentScope.ts` refactor `./node_modules/.bin/vp run check` on all 5 changed files exited 0 (`pass: All 5 files are correctly formatted`, `pass: Found no warnings, lint errors, or type errors in 5 files`) and `agentScope.test.ts` exited 0 (25/25 passed).\n4: The desktop relaunch fix is isolated to apps/desktop/src/app/DesktopLifecycle.ts and apps/desktop/src/app/DesktopLifecycle.test.ts (60 lines added, 1 removed); the server fix and proof scenario are isolated to apps/server/src/process/agentScope.ts, apps/server/src/process/agentScope.test.ts, and scripts/prove-agent-holder.mjs, with no other cleanup.\nc3: Fixes are implemented and proved in the fork worktree against an isolated data dir; live AppImage install/restart verification remains for after the fork is installed.\nc5: Existing tests of the touched files pass (DesktopLifecycle.test.ts 7/7, agentScope.test.ts 25/25), `vp run check` passes on all changed files with 0 errors/warnings, and no third-party patch was added or modified.\n",
+  "acceptance": {
+    "revision": 13,
+    "rationale": "Diff read; the takeover proof failed before and passed after; tests rerun on the published branches (25 and 7 pass). A real AppImage restart is still to be seen after the install.",
+    "criteria": [
+      {
+        "criterion": "With a real takeover (own data folder), a command in its own scope goes on when its agent is taken over, and one whose agent is gone is stopped; shown by a run before and after the change",
+        "support": "Before fix, `node scripts/prove-agent-holder.mjs scope` exited 1 with `NO same command process`, `Error: Exit code 143`, and `yes gone agent scope was stopped` (command 3464561@1859357 killed on takeover while gone scope 3465363@1859796 stopped). After fix, `node scripts/prove-agent-holder.mjs scope` exited 0 with `yes same CLI process`, `yes same command process`, and `yes gone agent scope was stopped`; unit test `keeps command scopes of taken-over agents and stops the rest` in apps/server/src/process/agentScope.test.ts also passed after the final loop refactor (25/25)."
+      },
+      {
+        "criterion": "Relaunch on Linux from an AppImage names the AppImage file; other platforms, unpacked and development runs behave as before",
+        "support": "apps/desktop/src/app/DesktopLifecycle.ts:251-259 passes `environment.appImagePath.value` when `environment.platform === \"linux\" && Option.isSome(environment.appImagePath)` and leaves `channelSwitch?.execPath`, `environment.isDevelopment` exit 75, non-Linux platforms, and unpacked Linux (`Option.none()`) on `HostProcess.ExecutablePath`; verified by apps/desktop/src/app/DesktopLifecycle.test.ts (7/7 passed: Linux unpacked, Linux AppImage, and macOS with AppImage env)."
+      },
+      {
+        "criterion": "Existing tests of the touched files pass, and vp run check passes on the changed files",
+        "support": "`./node_modules/.bin/vp test run apps/desktop/src/app/DesktopLifecycle.test.ts apps/server/src/process/agentScope.test.ts` exited 0 (32/32 passed), and after the final `agentScope.ts` refactor `./node_modules/.bin/vp run check` on all 5 changed files exited 0 (`pass: All 5 files are correctly formatted`, `pass: Found no warnings, lint errors, or type errors in 5 files`) and `agentScope.test.ts` exited 0 (25/25 passed)."
+      },
+      {
+        "criterion": "The relaunch fix stands apart from the server fix so it can go to the original by itself, since that defect is there too; no other cleanup",
+        "support": "The desktop relaunch fix is isolated to apps/desktop/src/app/DesktopLifecycle.ts and apps/desktop/src/app/DesktopLifecycle.test.ts (60 lines added, 1 removed); the server fix and proof scenario are isolated to apps/server/src/process/agentScope.ts, apps/server/src/process/agentScope.test.ts, and scripts/prove-agent-holder.mjs, with no other cleanup."
+      }
+    ],
+    "evidence": [],
+    "goal": [
+      {
+        "criterion": "c3",
+        "support": "Fixes are implemented and proved in the fork worktree against an isolated data dir; live AppImage install/restart verification remains for after the fork is installed."
+      },
+      {
+        "criterion": "c5",
+        "support": "Existing tests of the touched files pass (DesktopLifecycle.test.ts 7/7, agentScope.test.ts 25/25), `vp run check` passes on all changed files with 0 errors/warnings, and no third-party patch was added or modified."
+      }
+    ]
+  },
+  "createdAt": "2026-12-28T22:30:42.737Z"
+}

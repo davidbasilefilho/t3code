@@ -1,0 +1,138 @@
+{
+  "version": 1,
+  "name": "beside-a-game",
+  "title": "T3 Code beside a game",
+  "trigger": "T3 Code and its agents should take less memory, processor or disk so that a game or another heavy program runs well beside them, or when a new nightly has to be compared with the last one on this.",
+  "objective": "Find and try to the end every change that lowers what T3 Code and the agents it runs take from the computer while they work, and keep the ones that matter. A gain counts when it is larger than the noise of repeated runs and nothing the person notices gets worse.",
+  "criteria": [
+    {
+      "text": "Memory of T3 Code itself (window, main process, server, helpers, agent holder) with six agents working and a real list of threads open",
+      "source": "user",
+      "kind": "metric",
+      "threshold": "600 MB",
+      "stretch": "450 MB",
+      "checks": [
+        "k1"
+      ]
+    },
+    {
+      "text": "Memory each working agent adds, its shared part divided among them",
+      "source": "user",
+      "kind": "metric",
+      "threshold": "55 MB",
+      "stretch": "40 MB",
+      "checks": [
+        "k1"
+      ]
+    },
+    {
+      "text": "Processor time of T3 Code's server with six agents working, in percent of one core",
+      "source": "user",
+      "kind": "metric",
+      "threshold": "8 %",
+      "stretch": "5 %",
+      "checks": [
+        "k1"
+      ]
+    },
+    {
+      "text": "Megabytes a minute T3 Code writes to the disk with six agents working",
+      "source": "user",
+      "kind": "metric",
+      "threshold": "100 MB/min",
+      "stretch": "50 MB/min",
+      "checks": [
+        "k1"
+      ]
+    },
+    {
+      "text": "The game keeps the frame rate it has with T3 Code closed, while the agents work",
+      "source": "user",
+      "kind": "observation",
+      "checks": [
+        "k2"
+      ]
+    },
+    {
+      "text": "A message reaches a working agent, and the first word comes back, no later than before",
+      "source": "addition",
+      "why": "guardrail",
+      "kind": "metric",
+      "checks": [
+        "k3"
+      ]
+    },
+    {
+      "text": "The window stays smooth while text streams in, and no thread, message or tool result is lost",
+      "source": "addition",
+      "why": "guardrail",
+      "kind": "check",
+      "checks": [
+        "k4"
+      ]
+    },
+    {
+      "text": "Existing tests of each changed part pass and the official build still opens the database",
+      "source": "addition",
+      "why": "guardrail",
+      "kind": "check",
+      "checks": [
+        "k5"
+      ]
+    }
+  ],
+  "checks": [
+    {
+      "id": "k1",
+      "judges": "what T3 Code and six working agents take, by kind of process",
+      "how": "command",
+      "command": "AGENTS=6 WARM=45 SECONDS_=60 DB=<copy of a real list> node measure/beside/beside.mjs <unpacked app> <out.json>",
+      "repeat": 3,
+      "cost": "about three minutes a run on a quiet computer, under the lease; take both sides in turns and compare medians (two runs differ by about 10 MB and 1 % of a core)"
+    },
+    {
+      "id": "k2",
+      "judges": "frame rate and memory left while playing, with and without T3 Code",
+      "how": "observation",
+      "cost": "measured by the project that measures the game, never started from here"
+    },
+    {
+      "id": "k3",
+      "judges": "time to a message read and to the first word",
+      "how": "command",
+      "command": "node measure/spans.mjs"
+    },
+    {
+      "id": "k4",
+      "judges": "the thread on screen while agents work",
+      "how": "observation",
+      "cost": "a picture of the window from the same run (SHOT) and a look at the last messages"
+    },
+    {
+      "id": "k5",
+      "judges": "tests of the changed files",
+      "how": "command",
+      "command": "measure/chk.sh"
+    }
+  ],
+  "levers": [
+    "Server: how V8 grows and returns its heap, memory outside the heap (allocator, database cache), what is kept for threads nobody looks at",
+    "Window: what is released while it is hidden or unattended, images, long lists, the number of helper processes",
+    "Agents: how long an idle one stays open, options of its runtime, what it loads at start, one holder for all",
+    "Disk: what is stored twice, how often the database is flushed, logs and traces",
+    "Each new pull request of the original that touches one of these"
+  ],
+  "frozen": [
+    "The same machine, the same list, six agents and the same local model for both sides of a comparison",
+    "No change to the system, a driver or an account, and no run while the game is open",
+    "What the person sees and can do in the app"
+  ],
+  "stop": {
+    "target": "every criterion at its threshold, then on toward the stretch while an idea with a real chance is left",
+    "noGain": 5
+  },
+  "record": "measure/beside/README.md",
+  "revision": 1,
+  "createdAt": "2026-12-28T18:34:07.694Z",
+  "updatedAt": "2026-12-28T18:34:07.694Z"
+}

@@ -1,0 +1,10 @@
+{
+  "id": "pull-0my7zyln5-6l7x",
+  "intentId": "intent-0my36y15s-0kax",
+  "number": 68166,
+  "url": "https://github.com/pingdotgg/t3code/pull/68166",
+  "branch": "fix/read-steer-not-resent",
+  "base": "main",
+  "created": true,
+  "recordedAt": "2026-12-29T00:57:53.681Z"
+}

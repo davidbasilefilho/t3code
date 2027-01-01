@@ -1,0 +1,16 @@
+{
+  "id": "intent-0mydlw8ws-ffer",
+  "slug": "with-a-setting-under-the-one-that-keeps",
+  "objective": "With a setting under the one that keeps the app in the tray, closing the window frees its memory and leaves only the server with its agents",
+  "requirements": [
+    "An option of its own, off by default, shown only under the tray setting; without the tray it has no effect",
+    "On: closing to the tray destroys the main window instead of hiding it; the server, running agents, tray icon and notifications go on, and window-all-closed does not quit the app",
+    "Opening from the tray, a notification or a second start makes the window again at the same place, thread and scroll, with unsent text kept",
+    "While something needs the page (a pop-out window, a running preview or recording), it is only hidden",
+    "Measure memory and the time to open before and after; drop it if the gain is small. Built in files of its own so that it clashes little with the original"
+  ],
+  "revision": 1,
+  "state": "Open",
+  "ship": "whenever",
+  "createdAt": "2027-01-01T23:10:46.300Z"
+}
