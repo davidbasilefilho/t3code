@@ -727,11 +727,6 @@ export interface ProviderAdapterTurnInput {
   }) => Effect.Effect<number>;
 }
 
-export type ProviderAdapterPrepareTurnInput = Pick<
-  ProviderAdapterTurnInput,
-  "agentFeedback" | "appThread" | "threadId" | "providerThread" | "modelSelection" | "runtimePolicy"
->;
-
 export type ProviderAdapterResumeTurnInput = Omit<
   ProviderAdapterTurnInput,
   "message" | "resume"
@@ -821,7 +816,14 @@ export interface ProviderAdapterForkThreadInput {
   readonly sourceRunHasAssistantMessage?: Effect.Effect<boolean>;
   /** The message that started the run `providerTurnId` belongs to. */
   readonly message?: Pick<OrchestrationV2ConversationMessage, "role" | "text" | "attachments"> &
-    Partial<Pick<OrchestrationV2ConversationMessage, "createdBy" | "creationSource">>;
+    Partial<
+      Pick<OrchestrationV2ConversationMessage, "createdBy" | "creationSource" | "notification">
+    >;
+  /** Reads the saved messages of an earlier source turn's run and the turn before it. */
+  readonly readEarlierTurn?: (turn: OrchestrationV2ProviderTurn) => Effect.Effect<{
+    readonly messages: ReadonlyArray<OrchestrationV2ConversationMessage>;
+    readonly previous: OrchestrationV2ProviderTurn | undefined;
+  }>;
   readonly targetThreadId: ThreadId;
   readonly ownerNodeId?: NodeId;
   readonly modelSelection?: ModelSelection;
@@ -930,6 +932,10 @@ export interface ProviderAdapterSessionRuntime {
   readonly canResumeAfterRestart?: boolean;
   /** How long an idle session stays open, when the provider does useful work while idle. */
   readonly idleTimeoutMs?: number;
+  /** A live process can retain its launch token after the instance settings change. */
+  readonly usageLoginForEvent?: (
+    event: ProviderAdapterEvent,
+  ) => ((workspaceKey?: string) => Effect.Effect<boolean>) | undefined;
   /** A running session may outlive the login whose allowance it reports. */
   readonly isUsageLoginCurrent?: (retryLogin?: ServerProviderAuth) => boolean;
   readonly events: Stream.Stream<ProviderAdapterEvent, ProviderAdapterError>;
@@ -966,6 +972,11 @@ export interface ProviderAdapterSessionRuntime {
    * must keep Waiting.
    */
   readonly backgroundTasksEndWithProcess?: true;
+  /**
+   * Resolves once the process that runs this session's work has exited. Set only if T3 owns that
+   * process, so that its exit ends every tool call and task a released session left open.
+   */
+  readonly processExit?: Effect.Effect<void>;
   /**
    * Whether a network change may now end an idle session before its timeout, or unload the idle
    * thread of a shared one. Set it only if that closes the connection to the model, the agent can
@@ -1044,13 +1055,6 @@ export interface ProviderAdapterSessionRuntime {
       readonly providerThread: OrchestrationV2ProviderThread;
     },
   ) => Effect.Effect<boolean, ProviderAdapterError>;
-  /**
-   * Starts the process an idle thread's next turn would start, so that turn finds it running.
-   * Sends nothing to the model. Set `preparesTurns` on the adapter with it.
-   */
-  readonly prepareTurn?: (
-    input: ProviderAdapterPrepareTurnInput,
-  ) => Effect.Effect<void, ProviderAdapterError>;
   readonly startTurn: (
     input: ProviderAdapterTurnInput,
   ) => Effect.Effect<void, ProviderAdapterError>;
@@ -1224,8 +1228,6 @@ export class ProviderAdapter extends Context.Service<
     readonly superseded?: Effect.Effect<void>;
     /** The running process loads helpers from the installation that an update replaces. */
     readonly requiresInstallationWhileRunning?: boolean;
-    /** Its sessions have `prepareTurn`: starting their process is slow enough to do early. */
-    readonly preparesTurns?: boolean;
     /** Start importing code in the background without constructing a session or running the CLI. */
     readonly preload?: Effect.Effect<void>;
     /** Captured before opening each runtime. */
