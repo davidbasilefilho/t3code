@@ -1,3 +1,4 @@
+import { routeHttpBaseUrl } from "@t3tools/client-runtime/connection";
 import {
   connectedPairingEndpoints,
   delegatableScopes,
@@ -36,6 +37,7 @@ import {
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import * as Cause from "effect/Cause";
+import * as Option from "effect/Option";
 
 import { isPinnedSectionBoundary } from "../../hooks/useEnvironmentPin";
 import { isLocalEnvironmentDisabled } from "../../localEnvironment";
@@ -107,7 +109,9 @@ import {
   readEnvironmentScope,
   useEnvironmentScope,
   useEnvironmentSessionState,
+  usePreparedConnection,
 } from "~/state/session";
+import { relayEnvironmentDiscovery } from "~/state/relay";
 import { useEnvironmentQuery } from "~/state/query";
 import {
   desktopNetworkAccessStateAtom,
@@ -130,19 +134,13 @@ import { useSetEnvironmentPinned } from "~/hooks/useEnvironmentPin";
 import { useUpdateEnvironmentSettings } from "~/hooks/useSettings";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { environmentIdsKey } from "~/state/environmentAtomList";
-import {
-  environmentScheduledUpdatesAtom,
-  environmentUpdateStatesAtom,
-  primaryScheduledUpdateAtom,
-  primaryServerUpdateStateAtom,
-} from "~/state/server";
+import { environmentUpdateStatesAtom, serverEnvironment } from "~/state/server";
 import {
   ServerUpdateAction,
   ServerUpdateProgress,
   ServerUpdatesAction,
   type ServerUpdateTarget,
 } from "../ServerUpdateAction";
-import { ScheduledServerUpdateActions, ScheduledServerUpdateText } from "../ScheduledServerUpdate";
 import {
   AdvertisedEndpointListRow,
   CreatePairingLink,
@@ -351,20 +349,13 @@ function ConnectionsSettingsContent({
       environmentIdsKey(savedEnvironments.map(({ environmentId }) => environmentId)),
     ),
   );
-  const savedScheduledUpdates = useAtomValue(
-    environmentScheduledUpdatesAtom(
-      environmentIdsKey(savedEnvironments.map(({ environmentId }) => environmentId)),
-    ),
-  );
   const savedServerUpdateStates = savedEnvironments.map((environment, index) => ({
     environment,
     updateStatus: savedUpdateStates[index]!.status,
-    scheduledUpdate: savedScheduledUpdates[index]!,
   }));
   const savedServerUpdateTargets = savedServerUpdateStates.flatMap(
-    ({ environment, updateStatus, scheduledUpdate }): ServerUpdateTarget[] => {
+    ({ environment, updateStatus }): ServerUpdateTarget[] => {
       const mismatch = resolveServerConfigVersionMismatch(environment.serverConfig, m);
-      if (scheduledUpdate !== null) return [];
       const selfUpdate = resolveServerSelfUpdateCapability(environment.serverConfig);
       const desktopAppUpdate = supportsDesktopAppUpdate(environment.serverConfig);
       if (
@@ -469,8 +460,9 @@ function ConnectionsSettingsContent({
     m,
   );
   const primaryVersionMismatch = resolveServerConfigVersionMismatch(primaryServerConfig, m);
-  const primaryServerUpdateState = useAtomValue(primaryServerUpdateStateAtom);
-  const primaryScheduledUpdate = useAtomValue(primaryScheduledUpdateAtom);
+  const primaryServerUpdateState = useAtomValue(
+    serverEnvironment.updateStateAtom(primaryEnvironmentId),
+  );
   const [isAdvertisedEndpointListExpanded, setIsAdvertisedEndpointListExpanded] = useState(false);
   const defaultAdvertisedEndpointKey = useUiStateStore(
     (state) => state.defaultAdvertisedEndpointKey,
@@ -485,6 +477,15 @@ function ConnectionsSettingsContent({
   const canManageRelay = useEnvironmentScope(accessEnvironmentId, AuthRelayWriteScope);
   const canManageLocalBackend = isPrimaryAccess && !isLocalEnvironmentDisabled() && canMaintain;
   const showsAccess = view === "access";
+  const connectedAccessEnvironmentId = isPrimaryAccess ? null : accessEnvironmentId;
+  const accessPreparedConnection = Option.getOrNull(
+    usePreparedConnection(connectedAccessEnvironmentId),
+  );
+  const accessConnectHttpBaseUrl = useAtomValue(relayEnvironmentDiscovery.stateValueAtom, (state) =>
+    connectedAccessEnvironmentId === null
+      ? undefined
+      : state.environments.get(connectedAccessEnvironmentId)?.environment.endpoint.httpBaseUrl,
+  );
   const authAccessChanges = useEnvironmentQuery(
     showsAccess && canReadAccess && accessEnvironmentId !== null
       ? authEnvironment.accessChanges({
@@ -738,21 +739,25 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
   const defaultDesktopAdvertisedEndpointKey = defaultDesktopAdvertisedEndpoint
     ? endpointDefaultPreferenceKey(defaultDesktopAdvertisedEndpoint)
     : null;
-  // With T3 Connect on, this machine's server listens on its network addresses even when the
-  // desktop's network access is off, so the desktop has none to offer while the server reports them.
-  const usesReportedAddresses =
-    isPrimaryAccess &&
-    visibleDesktopAdvertisedEndpoints.every((endpoint) => endpoint.status === "unavailable") &&
-    !desktopServerExposureState?.endpointUrl &&
-    resolveCurrentOriginPairingUrl("", window.location.href) === null;
+  // The desktop's addresses are only this machine's. With T3 Connect on, this machine's server also
+  // listens on its network addresses when the desktop's network access is off, so the desktop has
+  // none to offer while the server reports them.
+  const usesConnectedAddresses =
+    !isPrimaryAccess ||
+    (visibleDesktopAdvertisedEndpoints.every((endpoint) => endpoint.status === "unavailable") &&
+      !desktopServerExposureState?.endpointUrl &&
+      resolveCurrentOriginPairingUrl("", window.location.href) === null);
   const pairingEndpoints =
-    usesReportedAddresses && accessEnvironment
+    usesConnectedAddresses && accessEnvironment
       ? connectedPairingEndpoints(
           {
             entry: accessEnvironment.entry,
             directEndpoints: accessEnvironment.serverConfig?.directEndpoints,
-            prepared: null,
-            connectHttpBaseUrl: undefined,
+            prepared: accessPreparedConnection,
+            connectHttpBaseUrl: accessConnectHttpBaseUrl,
+            hostOnlyHttpBaseUrl: isDesktopLocalConnectionTarget(accessEnvironment.entry.target)
+              ? routeHttpBaseUrl(accessEnvironment.entry)
+              : null,
           },
           m,
         )
@@ -1262,9 +1267,7 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
               <SettingsRow
                 title={gt`Version`}
                 description={
-                  primaryScheduledUpdate !== null ? (
-                    <ScheduledServerUpdateText scheduled={primaryScheduledUpdate} />
-                  ) : primaryServerUpdateState.status !== "idle" ? (
+                  primaryServerUpdateState.status !== "idle" ? (
                     <ServerUpdateProgress state={primaryServerUpdateState} />
                   ) : (
                     [
@@ -1280,15 +1283,9 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
                   )
                 }
                 control={
-                  primaryScheduledUpdate !== null && primaryEnvironmentId !== null ? (
-                    <ScheduledServerUpdateActions
-                      environmentId={primaryEnvironmentId}
-                      serverLabel={primaryEnvironment?.label ?? gt`server`}
-                      scheduled={primaryScheduledUpdate}
-                    />
-                  ) : primaryVersionMismatch &&
-                    primaryEnvironmentId !== null &&
-                    primaryServerUpdateState.status !== "running" ? (
+                  primaryVersionMismatch &&
+                  primaryEnvironmentId !== null &&
+                  primaryServerUpdateState.status !== "running" ? (
                     <ServerUpdateAction
                       size="sm"
                       environmentId={primaryEnvironmentId}

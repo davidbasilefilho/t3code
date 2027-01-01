@@ -11,7 +11,7 @@ import type { ServerSelfUpdateCapability } from "@t3tools/contracts/environment"
 import type { DesktopUpdateChannel } from "@t3tools/contracts/ipc";
 import { PROVIDER_DISPLAY_NAMES } from "@t3tools/contracts/model";
 import type { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
-import type { ServerConfig, ServerScheduledUpdate } from "@t3tools/contracts/server";
+import type { ServerConfig } from "@t3tools/contracts/server";
 import { cliReleaseChannelOf, desktopUpdateChannelOf } from "@t3tools/shared/cliRelease";
 import { compareSemverVersions } from "@t3tools/shared/semver";
 import { formatConjunctionList } from "@t3tools/client-runtime/list-format";
@@ -37,28 +37,17 @@ export interface UpdateEverythingMachine extends UpdatableMachine {
     readonly refusedUpdates?: NonNullable<ServerConfig["refusedUpdates"]>;
   } | null;
   readonly hostedByThisApp: boolean;
-  readonly scheduledUpdate?: ServerScheduledUpdate | null;
 }
-
-export const isWaitingToRestart = ({
-  scheduledUpdate,
-}: Pick<UpdateEverythingMachine, "scheduledUpdate">) =>
-  scheduledUpdate != null && scheduledUpdate.failure === undefined;
-
-/** "waiting": this app's server restarts both once its threads finish, also with this window closed. */
-export type LocalInstallOutcome = "restarting" | "waiting" | "failed";
 
 export interface RestartingMachine {
   readonly environmentId: EnvironmentId;
-  /** Restarts once its running threads finish instead of cutting them off. */
-  readonly waitsForThreads: boolean;
   readonly continuesThreads: boolean;
 }
 
 export function collectRestartingMachines(
   machines: ReadonlyArray<UpdateEverythingMachine>,
   servers: ReadonlyArray<Pick<ServerUpdateTarget, "environmentId">>,
-  local: { readonly installs: boolean; readonly waits: boolean },
+  installsLocal: boolean,
 ): RestartingMachine[] {
   const updated = new Set(servers.map((server) => server.environmentId));
   return machines.flatMap((machine) => {
@@ -66,16 +55,13 @@ export function collectRestartingMachines(
     if (
       config === null ||
       !machine.connected ||
-      !(updated.has(machine.environmentId) || (local.installs && machine.hostedByThisApp))
+      !(updated.has(machine.environmentId) || (installsLocal && machine.hostedByThisApp))
     ) {
       return [];
     }
     return [
       {
         environmentId: machine.environmentId,
-        waitsForThreads: machine.hostedByThisApp
-          ? local.waits
-          : config.environment.capabilities.serverUpdateWaitsForWork === true,
         continuesThreads: config.settings.continueThreadsAfterServerUpdate === true,
       },
     ];
@@ -128,9 +114,7 @@ export function collectServerUpdateTargets(
     }
     const skip = (reason: string) =>
       skipped.push({ environmentId: machine.environmentId, label: machine.label, reason });
-    const reason =
-      serverUpdateSkipReason(machine, targetVersion, resolve) ??
-      (isWaitingToRestart(machine) ? resolve(msg("restarts when idle")) : null);
+    const reason = serverUpdateSkipReason(machine, targetVersion, resolve);
     const selfUpdate = resolveServerSelfUpdateCapability(config);
     if (config === null || selfUpdate === null || reason !== null) {
       skip(reason ?? resolve(msg("not connected")));
@@ -525,7 +509,6 @@ export type UpdateRunMachineStatus =
   | "waiting"
   | "downloading"
   | "restarting"
-  | "scheduled"
   | "done"
   | "failed";
 
@@ -536,7 +519,7 @@ export interface UpdateRunMachine {
   readonly server: ServerUpdateTarget | null;
   readonly handedOffVersion: string | null;
   readonly startedAt: number;
-  readonly result: "done" | "scheduled" | "failed" | null;
+  readonly result: "done" | "failed" | null;
   readonly failure: string | null;
   readonly providerFailure: string | null;
 }
@@ -621,7 +604,7 @@ export function isServerUpdateHandedOff(state: ServerUpdateState): boolean {
 export function closeFinishedUpdateRun(run: UpdateEverythingRun): UpdateEverythingRun | null {
   return run.phase === "updating" &&
     run.localVersion === null &&
-    run.machines.every((machine) => machine.result === "done" || machine.result === "scheduled")
+    run.machines.every((machine) => machine.result === "done")
     ? null
     : run;
 }
@@ -653,12 +636,7 @@ export interface UpdateCapsuleView {
   readonly action: "later" | "retry" | "dismiss" | null;
 }
 
-const isActive = (status: UpdateRunMachineStatus) =>
-  status !== "done" && status !== "scheduled" && status !== "failed";
-
-/** Its elapsed time counts: neither settled nor waiting for its turn. */
-export const isRunMachineBusy = (status: UpdateRunMachineStatus) =>
-  isActive(status) && status !== "waiting";
+const isActive = (status: UpdateRunMachineStatus) => status !== "done" && status !== "failed";
 
 export function describeUpdateCapsule(
   run: UpdateEverythingRun,
@@ -678,7 +656,7 @@ export function describeUpdateCapsule(
   if (run.phase === "installing") {
     return { tone: "default", label: resolve(msg("Restarting…")), action: null };
   }
-  const active = machines.filter(({ status }) => isRunMachineBusy(status));
+  const active = machines.filter(({ status }) => isActive(status) && status !== "waiting");
   const slowest = active.toSorted((a, b) => a.machine.startedAt - b.machine.startedAt)[0];
   if (slowest && now - slowest.machine.startedAt >= UPDATE_SLOW_AFTER_MS) {
     return {
@@ -747,7 +725,6 @@ export const RUN_STATUS_LABELS: Record<UpdateRunMachineStatus, string> = {
   waiting: msg("waiting"),
   downloading: msg("downloading"),
   restarting: msg("restarting"),
-  scheduled: msg("restarts when idle"),
   done: msg("done"),
   failed: msg("failed"),
 };

@@ -66,19 +66,14 @@ export function settleUpdateRunMachine(
   failure: string | null,
   {
     serverUpdated = false,
-    scheduled = false,
     providerFailure,
-  }: {
-    readonly serverUpdated?: boolean;
-    readonly scheduled?: boolean;
-    readonly providerFailure?: string | null;
-  } = {},
+  }: { readonly serverUpdated?: boolean; readonly providerFailure?: string | null } = {},
 ): void {
   updateRunMachines((machine) =>
     machine.environmentId === environmentId
       ? {
           ...machine,
-          result: failure !== null ? "failed" : scheduled ? "scheduled" : "done",
+          result: failure === null ? "done" : "failed",
           failure,
           ...(serverUpdated ? { server: null } : {}),
           ...(providerFailure === undefined ? {} : { providerFailure }),
@@ -151,15 +146,12 @@ export function retryFailedUpdateRunServers(
     void update(target, { quiet: true }).then((outcome) =>
       settleUpdateRunMachine(
         target.environmentId,
-        outcome.status === "updated" || outcome.status === "scheduled"
+        outcome.status === "updated"
           ? providerFailure
           : outcome.status === "failed"
             ? outcome.message
             : m(msg("Could not start the update")),
-        {
-          serverUpdated: outcome.status === "updated" || outcome.status === "scheduled",
-          scheduled: outcome.status === "scheduled",
-        },
+        { serverUpdated: outcome.status === "updated" },
       ),
     );
   }
@@ -283,16 +275,6 @@ export function saveUpdateEverythingResult(result: UpdateEverythingResult): void
   } catch {}
 }
 
-export function saveLocalUpdateResult(localVersion: string): void {
-  saveUpdateEverythingResult({
-    localVersion,
-    updatedServers: 0,
-    updatedProviders: 0,
-    failures: [],
-    restarting: [],
-  });
-}
-
 export function clearSavedUpdateEverythingResult(): void {
   try {
     window.localStorage.removeItem(SAVED_RESULT_KEY);
@@ -313,12 +295,6 @@ function takeSavedUpdateEverythingResult(): typeof SavedResult.Type | null {
   } catch {
     return null;
   }
-}
-
-/** This window reports the other machines, so the one after a waiting restart reports only this app. */
-export function forgetReportedUpdateResult(): void {
-  const localVersion = takeSavedUpdateEverythingResult()?.localVersion;
-  if (localVersion) saveLocalUpdateResult(localVersion);
 }
 
 function formatUpdateEverythingToastDescription(text: string) {
