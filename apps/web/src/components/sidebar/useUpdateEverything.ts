@@ -10,13 +10,8 @@ import { isElectron } from "~/env";
 import { useRunningAppVersion } from "~/state/desktopUpdate";
 import { useEnvironments } from "~/state/environments";
 import { environmentIdsKey } from "~/state/environmentAtomList";
-import { localWaitingServerAtom } from "~/state/localWaitingServer";
 import { npmReleaseAtom } from "~/state/npmRelease";
-import {
-  environmentScheduledUpdatesAtom,
-  environmentUpdateStatesAtom,
-  serverEnvironment,
-} from "~/state/server";
+import { environmentUpdateStatesAtom, serverEnvironment } from "~/state/server";
 import { environmentSessionStatesAtom } from "~/state/session";
 import { useAtomCommand } from "~/state/use-atom-command";
 import {
@@ -36,13 +31,11 @@ import {
   finishMachineProviders,
   machineProviderFailure,
   resolveFleetTargetVersion,
-  type LocalInstallOutcome,
   runUpdateEverything,
   type UpdateRunMachine,
 } from "./updateEverything.logic";
 import {
   clearSavedUpdateEverythingResult,
-  forgetReportedUpdateResult,
   saveUpdateEverythingResult,
   setUpdateEverythingRun,
   settleUpdateRunMachine,
@@ -84,7 +77,6 @@ export function useUpdateEverything(
   const environmentIds = environmentIdsKey(environments.map(({ environmentId }) => environmentId));
   const sessionStates = useAtomValue(environmentSessionStatesAtom(environmentIds));
   const updateStates = useAtomValue(environmentUpdateStatesAtom(environmentIds));
-  const scheduledUpdates = useAtomValue(environmentScheduledUpdatesAtom(environmentIds));
   const machines = environments.map((environment, index) => ({
     environmentId: environment.environmentId,
     label: environment.label,
@@ -95,7 +87,6 @@ export function useUpdateEverything(
     hostedByThisApp: isHostedByThisApp(environment),
     canMaintain: canUpdateServer(sessionStates[index]!),
     updateState: updateStates[index]!,
-    scheduledUpdate: scheduledUpdates[index]!,
   }));
   // Servers follow the registry only when this app updates in the same run, so they never move
   // ahead of it. Preview builds have no registry track. A managed fleet can install from an update
@@ -121,12 +112,7 @@ export function useUpdateEverything(
     : collectServerUpdateTargets(machines, targetVersion, resolve);
   // Track-only hosts save a setting and restart nothing, so they are neither listed nor counted.
   const moving = servers.filter((server) => server.trackOnly !== true);
-  // What the dialog says. The run keeps to it, however the connection changes until it installs.
-  const localWaits = useAtomValue(localWaitingServerAtom(localUpdateVersion ?? "")) !== null;
-  const restarts = collectRestartingMachines(machines, moving, {
-    installs: localUpdateVersion !== null,
-    waits: localWaits,
-  });
+  const restarts = collectRestartingMachines(machines, moving, localUpdateVersion !== null);
   const providerUpdates = useProviderUpdates();
   // A track switch moves app and servers only; provider updates stay a separate choice.
   const providers = channelSwitch ? { machines: [], updateAll: async () => [] } : providerUpdates;
@@ -161,11 +147,7 @@ export function useUpdateEverything(
     }: {
       downloadLocal?: (reportError: ReportLocalUpdateError) => Promise<string | null>;
       resolveInstallVersion?: (reportError: ReportLocalUpdateError) => Promise<string | null>;
-      installLocal?: (
-        reportError: ReportLocalUpdateError,
-        version: string,
-        promisedToWait: boolean,
-      ) => Promise<LocalInstallOutcome>;
+      installLocal?: (reportError: ReportLocalUpdateError, version: string) => Promise<boolean>;
     }) => {
       const localFailures: Array<string> = [];
       const reportLocalError: ReportLocalUpdateError = (title, description) => {
@@ -286,7 +268,6 @@ export function useUpdateEverything(
               serverOutcome.status === "failed" ? serverOutcome.message : providerFailure,
               {
                 serverUpdated: serverOutcome.status !== "failed",
-                scheduled: serverOutcome.status === "scheduled",
                 providerFailure,
               },
             );
@@ -310,8 +291,7 @@ export function useUpdateEverything(
         if (
           outcome.localVersion !== null &&
           installLocal &&
-          // Its server counts down itself, once no thread works, and can still be called off.
-          (localWaits || (await waitForUpdateRestart(UPDATE_RESTART_DELAY_MS)))
+          (await waitForUpdateRestart(UPDATE_RESTART_DELAY_MS))
         ) {
           setUpdateEverythingRun((run) => run && { ...run, phase: "installing", restartAt: null });
           const version = resolveInstallVersion
@@ -319,9 +299,8 @@ export function useUpdateEverything(
             : outcome.localVersion;
           if (version !== null) {
             saveUpdateEverythingResult({ ...result(finishedServers), localVersion: version });
-            const installed = await installLocal(reportLocalError, version, localWaits);
-            if (installed === "restarting") return;
-            if (installed === "failed") clearSavedUpdateEverythingResult();
+            if (await installLocal(reportLocalError, version)) return;
+            clearSavedUpdateEverythingResult();
           }
         }
         setUpdateEverythingRun(
@@ -334,9 +313,7 @@ export function useUpdateEverything(
               localVersion: null,
             }),
         );
-        const finalResult = result(await Promise.all(outcome.servers));
-        forgetReportedUpdateResult();
-        showUpdateEverythingResult(finalResult, await getMessages());
+        showUpdateEverythingResult(result(await Promise.all(outcome.servers)), await getMessages());
       } catch (error) {
         setUpdateEverythingRun(() => null);
         throw error;

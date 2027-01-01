@@ -1,6 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
 import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
-import * as Equal from "effect/Equal";
 import * as Atom from "effect/reactivity/Atom";
 import { ChevronRightIcon } from "lucide-react";
 import { msg, T, useGT, useMessages, plural, part, Var } from "gt-react";
@@ -26,31 +25,20 @@ import type { RestartingMachine, UpdateEverythingRow } from "./updateEverything.
 const isRunning = (status: string) =>
   status === "preparing" || status === "starting" || status === "running";
 
-/** `needsInput` of them wait on a person: a restart ends their request, and they do not resume. */
-const runningThreadsAtom = Atom.family((environmentIds: string) =>
-  Atom.make((get) => {
-    const threads = environmentIds
+const runningThreadCountAtom = Atom.family((environmentIds: string) =>
+  Atom.make((get) =>
+    environmentIds
       .split("\n")
       .filter((id) => id !== "")
-      .flatMap((id) =>
-        get(environmentThreadShells.environmentThreadsAtom(EnvironmentId.make(id))).filter(
-          (thread) => isRunning(thread.status),
-        ),
-      );
-    return {
-      running: threads.length,
-      needsInput: threads.filter(
-        ({ pendingRuntimeRequest: request }) =>
-          request !== null &&
-          request.blocking !== false &&
-          request.kind !== "dynamic_tool_call" &&
-          request.kind !== "auth_refresh",
-      ).length,
-    };
-  }).pipe(
-    Atom.withEquality(Equal.equals),
-    Atom.withLabel(`update-everything-running-threads:${environmentIds}`),
-  ),
+      .reduce(
+        (count, id) =>
+          count +
+          get(environmentThreadShells.environmentThreadsAtom(EnvironmentId.make(id))).filter(
+            (thread) => isRunning(thread.status),
+          ).length,
+        0,
+      ),
+  ).pipe(Atom.withLabel(`update-everything-running-threads:${environmentIds}`)),
 );
 
 interface UpdateEverythingDialogProps {
@@ -74,6 +62,8 @@ interface UpdateEverythingDialogProps {
   readonly busy?: boolean;
   /** Machines are still looking for provider updates, so more rows can appear. */
   readonly checking?: boolean;
+  /** The last check for updates failed, so an empty list does not mean up to date. */
+  readonly checkFailed?: boolean;
 }
 
 type UpdateEverythingDialogContentProps = Omit<
@@ -124,35 +114,26 @@ function UpdateEverythingDialogContent({
   disabledReason = null,
   busy = false,
   checking = false,
+  checkFailed = false,
 }: UpdateEverythingDialogContentProps) {
   const gt = useGT();
   const m = useMessages();
-  const interrupted = useAtomValue(
-    runningThreadsAtom(
+  const stopped = useAtomValue(
+    runningThreadCountAtom(
       restarts
-        .filter((machine) => !machine.waitsForThreads && !machine.continuesThreads)
+        .filter((machine) => !machine.continuesThreads)
         .map((machine) => machine.environmentId)
         .join("\n"),
     ),
   );
-  const resuming = useAtomValue(
-    runningThreadsAtom(
+  const continuing = useAtomValue(
+    runningThreadCountAtom(
       restarts
-        .filter((machine) => !machine.waitsForThreads && machine.continuesThreads)
+        .filter((machine) => machine.continuesThreads)
         .map((machine) => machine.environmentId)
         .join("\n"),
     ),
   );
-  const { running: waiting } = useAtomValue(
-    runningThreadsAtom(
-      restarts
-        .filter((machine) => machine.waitsForThreads)
-        .map((machine) => machine.environmentId)
-        .join("\n"),
-    ),
-  );
-  const stopped = interrupted.running + resuming.needsInput;
-  const continuing = resuming.running - resuming.needsInput;
   const running = stopped + continuing;
   const restarting = new Set(restarts.map((machine) => machine.environmentId));
   const updating = rows.filter((row) => row.app !== null || row.providers.length > 0);
@@ -171,7 +152,9 @@ function UpdateEverythingDialogContent({
                 ? gt`Checking for updates…`
                 : skipped.length > 0
                   ? gt`Nothing to update`
-                  : gt`Up to date`
+                  : checkFailed
+                    ? gt`Could not check for updates`
+                    : gt`Up to date`
               : gt`${plural(
                   { count: updating.length },
                   {
@@ -319,48 +302,37 @@ function UpdateEverythingDialogContent({
           <p className="self-center text-sm max-sm:order-1 max-sm:text-center sm:flex-1">
             {disabledReason}
           </p>
-        ) : running + waiting > 0 ? (
+        ) : running > 0 ? (
           <p className="self-center text-muted-foreground text-sm max-sm:order-1 max-sm:text-center sm:flex-1">
-            {waiting > 0
-              ? `${gt`${plural(
-                  { count: waiting },
+            {stopped === 0
+              ? gt`${plural(
+                  { count: running },
                   {
-                    one: part`Restarts when ${{ count: waiting }} running thread finishes.`,
-                    other: part`Restarts when ${{ count: waiting }} running threads finish.`,
+                    one: part`${{ count: running }} running thread will be interrupted and can resume after the restart.`,
+                    other: part`${{ count: running }} running threads will be interrupted and can resume after the restart.`,
                   },
-                )}`}${running > 0 ? " " : ""}`
-              : null}
-            {running === 0
-              ? null
-              : stopped === 0
+                )}`
+              : continuing === 0
                 ? gt`${plural(
                     { count: running },
                     {
-                      one: part`${{ count: running }} running thread will be interrupted and can resume after the restart.`,
-                      other: part`${{ count: running }} running threads will be interrupted and can resume after the restart.`,
+                      one: part`${{ count: running }} running thread will be interrupted.`,
+                      other: part`${{ count: running }} running threads will be interrupted.`,
                     },
                   )}`
-                : continuing === 0
-                  ? gt`${plural(
-                      { count: running },
-                      {
-                        one: part`${{ count: running }} running thread will be interrupted.`,
-                        other: part`${{ count: running }} running threads will be interrupted.`,
-                      },
-                    )}`
-                  : `${gt`${plural(
-                      { count: running },
-                      {
-                        one: part`${{ count: running }} running thread will be interrupted.`,
-                        other: part`${{ count: running }} running threads will be interrupted.`,
-                      },
-                    )}`} ${gt`${plural(
-                      { count: continuing },
-                      {
-                        one: part`${{ count: continuing }} can resume after the restart.`,
-                        other: part`${{ count: continuing }} can resume after the restart.`,
-                      },
-                    )}`}`}
+                : `${gt`${plural(
+                    { count: running },
+                    {
+                      one: part`${{ count: running }} running thread will be interrupted.`,
+                      other: part`${{ count: running }} running threads will be interrupted.`,
+                    },
+                  )}`} ${gt`${plural(
+                    { count: continuing },
+                    {
+                      one: part`${{ count: continuing }} can resume after the restart.`,
+                      other: part`${{ count: continuing }} can resume after the restart.`,
+                    },
+                  )}`}`}
           </p>
         ) : null}
         <AlertDialogClose ref={cancelRef} render={<Button variant="outline" disabled={busy} />}>
@@ -378,7 +350,7 @@ function UpdateEverythingDialogContent({
 }
 
 function RunningThreads({ environmentId }: { readonly environmentId: EnvironmentId }) {
-  const count = useAtomValue(runningThreadsAtom(environmentId)).running;
+  const count = useAtomValue(runningThreadCountAtom(environmentId));
   const gt = useGT();
   return count > 0 ? (
     <span className="whitespace-nowrap text-warning">
