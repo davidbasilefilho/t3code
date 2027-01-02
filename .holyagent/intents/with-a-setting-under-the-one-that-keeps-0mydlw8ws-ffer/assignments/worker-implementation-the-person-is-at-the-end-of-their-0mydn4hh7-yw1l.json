@@ -46,7 +46,10 @@
   "dependencies": [],
   "independentFrom": [],
   "specialist": {
+    "agentId": "thread:delegated-task:command%3Amcp%3Adf4a1fa1-e4ec-4a4a-af4c-0816393484b1%3Adelegate-task%3Aacea80ed-73c4-4fb4-8277-d648abc24c92",
     "host": "agy",
+    "model": "gemini-4-neon",
+    "effort": "high",
     "dispatchedTier": "heavy",
     "startedAt": "2027-01-01T23:45:14.792Z"
   },
