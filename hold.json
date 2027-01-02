@@ -1,13 +1,7 @@
 {
-  "held": true,
-  "since": "2027-01-01T23:55:18Z",
+  "held": false,
   "latestVersion": "0.1.19-nightly.20270101.7146",
   "latestCommit": "afed833cbc84ee56883b998e7a1826ce3c8f8458",
-  "builtVersion": "0.1.19-nightly.20270101.7137",
-  "leftOut": [
-    "mine/68-safe-stop",
-    "mine/76-compact-before-cache-expires",
-    "mine/84-edit-unread-steer",
-    "mine/87-start-without-my-configuration"
-  ]
+  "builtVersion": "0.1.19-nightly.20270101.7146",
+  "leftOut": []
 }
