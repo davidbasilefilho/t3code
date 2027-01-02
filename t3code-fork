@@ -53,17 +53,35 @@ commit_step() {
     git -C "$repo" -c commit.gpgsign=false commit-tree "$tree" -p "$parent" -m "$subject" -m "From $branch"
 }
 
-# Catalogs of translations merge by entry, and agentContextBudget.json merges by byte delta,
-# here and in any work tree where a patch is fitted by hand.
+# Syntax-aware merge for TS/JS/JSON (git's merge first, mergiraf on conflict), with translation catalogs merged by
+# entry and agentContextBudget.json merged by byte delta, here and in any work tree where a patch is fitted by hand.
 merge_by_entry() {
-  local attributes line
+  local attributes managed tmp line
+  g config merge.syntax.driver "'$tool/merge-syntax' %O %A %B %P %L %S %X %Y"
   g config merge.translations.driver "'$tool/merge-translations' %O %A %B"
   g config merge.context-budget.driver "'$tool/merge-context-budget' %O %A %B"
   attributes=$(g rev-parse --path-format=absolute --git-path info/attributes)
   mkdir -p "$(dirname "$attributes")"
-  for line in '**/i18n/translations/*.json merge=translations' 'apps/server/src/provider/agentContextBudget.json merge=context-budget'; do
-    grep -qxF -- "$line" "$attributes" 2>/dev/null || echo "$line" >>"$attributes"
-  done
+  # Order matters in gitattributes (last match wins): specific JSON drivers MUST follow `*.json merge=syntax`.
+  managed=(
+    '*.ts merge=syntax'
+    '*.tsx merge=syntax'
+    '*.mts merge=syntax'
+    '*.cts merge=syntax'
+    '*.js merge=syntax'
+    '*.jsx merge=syntax'
+    '*.mjs merge=syntax'
+    '*.cjs merge=syntax'
+    '*.json merge=syntax'
+    '**/i18n/translations/*.json merge=translations'
+    'apps/server/src/provider/agentContextBudget.json merge=context-budget'
+  )
+  tmp=$(mktemp)
+  if [[ -f $attributes ]]; then
+    grep -vxFf <(printf '%s\n' "${managed[@]}") "$attributes" >"$tmp" || :
+  fi
+  printf '%s\n' "${managed[@]}" >>"$tmp"
+  mv "$tmp" "$attributes"
 }
 
 # prune <commit>: prints the commit's tree without the company's files.
@@ -599,6 +617,33 @@ check_stuck() {
   printf '%s\n' "$since" >"$home/stuck-notified"
 }
 
+# trigger_repair: wakes the T3 Code webhook scheduled task once per held-back nightly+conflict set.
+# Costs nothing when nothing is held back, skips while a game or heavy work runs, and never takes the screen.
+trigger_repair() {
+  local held latest built left url key payload
+  [[ -f $home/hold.json ]] || { rm -f "$home/repair-requested"; return 0; }
+  held=$(jq -r '.held // false' "$home/hold.json" 2>/dev/null) || return 0
+  if [[ $held != true ]]; then
+    rm -f "$home/repair-requested"
+    return 0
+  fi
+  [[ -s $home/repair-webhook-url ]] || return 0
+  ! gaming && ! pc_busy || return 0
+  latest=$(jq -r '.latestVersion // ""' "$home/hold.json")
+  built=$(jq -r '.builtVersion // ""' "$home/hold.json")
+  left=$(jq -r '(.leftOut // []) | join(" ")' "$home/hold.json")
+  [[ -n $latest && -n $left ]] || return 0
+  key="$latest|$left"
+  [[ $(cat "$home/repair-requested" 2>/dev/null) != "$key" ]] || return 0
+  url=$(<"$home/repair-webhook-url")
+  payload=$(jq -n --arg latestVersion "$latest" --arg builtVersion "$built" --arg leftOut "$left" \
+    '{latestVersion: $latestVersion, builtVersion: $builtVersion, leftOut: $leftOut}')
+  if curl -fsS -m 15 -X POST -H 'Content-Type: application/json' -d "$payload" "$url" >/dev/null 2>&1; then
+    printf '%s\n' "$key" >"$home/repair-requested"
+    echo "Acionado reparo automático para a nightly $latest ($left)." >&2
+  fi
+}
+
 # news: downloads the nightly `take` brought, once it passed its checks on GitHub, and offers it in the app, which shows it
 # until it is installed.
 news() {
@@ -606,6 +651,7 @@ news() {
   is_mine "$app" || return 0
   withdraw
   check_stuck
+  trigger_repair
   version=$(<"$home/nightly-version")
   file=$home/builds/$(<"$home/nightly-version")-$(g rev-parse --short=12 refs/heads/patched/nightly)/T3-Code.AppImage
   # Built but not on offer means the PC went down in between.

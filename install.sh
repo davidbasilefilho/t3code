@@ -5,6 +5,15 @@ here=$(dirname "$(readlink -f "$0")")
 units=${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user
 mkdir -p "$HOME/.local/bin" "$units"
 ln -sfn "$here/t3code-fork" "$HOME/.local/bin/t3code-fork"
+if ! command -v mergiraf >/dev/null 2>&1 && [[ $(uname -sm) == 'Linux x86_64' ]]; then
+  tmp=$(mktemp)
+  if curl -fsSL https://codeberg.org/mergiraf/mergiraf/releases/download/v0.20.0/mergiraf_x86_64-unknown-linux-gnu.tar.gz -o "$tmp" &&
+    echo "4341127da8d1da29eced669fbacc1e5d6e530115098de0b82cc9dc551a1acf37  $tmp" | sha256sum -c --quiet -; then
+    tar -xzf "$tmp" -C "$HOME/.local/bin" mergiraf
+    chmod +x "$HOME/.local/bin/mergiraf"
+  fi
+  rm -f "$tmp"
+fi
 # A fresh clone: the original as a second remote, and each patch as a branch of its own.
 git -C "$here" remote get-url upstream >/dev/null 2>&1 || git -C "$here" remote add upstream https://github.com/pingdotgg/t3code.git
 git -C "$here" for-each-ref --format='%(refname:lstrip=3)' refs/remotes/origin/mine refs/remotes/origin/{stable,nightly} refs/remotes/origin/patched/nightly |

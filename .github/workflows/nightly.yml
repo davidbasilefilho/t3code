@@ -14,7 +14,7 @@ on:
         type: boolean
   push:
     branches: [fork/sync]
-    paths: [t3code-fork, merge-translations, merge-context-budget, solved, bases, titles, .github/workflows/nightly.yml]
+    paths: [t3code-fork, merge-syntax, merge-translations, merge-context-budget, solved, bases, titles, .github/workflows/nightly.yml]
 
 permissions:
   contents: read
@@ -40,6 +40,16 @@ jobs:
         with:
           ref: fork/sync
           persist-credentials: false
+
+      - name: Install mergiraf
+        run: |
+          tarball="$RUNNER_TEMP/mergiraf.tar.gz"
+          curl -fsSL https://codeberg.org/mergiraf/mergiraf/releases/download/v0.20.0/mergiraf_x86_64-unknown-linux-gnu.tar.gz -o "$tarball"
+          echo "4341127da8d1da29eced669fbacc1e5d6e530115098de0b82cc9dc551a1acf37  $tarball" | sha256sum -c -
+          mkdir -p "$HOME/.local/bin"
+          tar -xzf "$tarball" -C "$HOME/.local/bin" mergiraf
+          chmod +x "$HOME/.local/bin/mergiraf"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
       - name: Compose
         id: compose

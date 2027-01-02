@@ -1,0 +1,28 @@
+#!/bin/bash
+# Syntax-aware git merge driver: tries git's own three-way merge first, and falls back to mergiraf
+# only when git reports a conflict.
+# Args: %O (base) %A (ours, overwritten in place) %B (theirs) %P (path) %L (marker size) %S %X %Y
+set -euo pipefail
+
+base=$1 ours=$2 theirs=$3 path=${4:-} marker=${5:-7} bname=${6:-base} oname=${7:-ours} tname=${8:-theirs}
+
+tmp=$(mktemp)
+trap 'rm -f "$tmp"' EXIT
+cp "$ours" "$tmp"
+
+if git merge-file -q -L "$oname" -L "$bname" -L "$tname" --marker-size="$marker" "$tmp" "$base" "$theirs" 2>/dev/null; then
+  cp "$tmp" "$ours"
+  exit 0
+fi
+
+if command -v mergiraf >/dev/null 2>&1; then
+  args=(merge --git "$base" "$ours" "$theirs" -l "$marker" -s "$bname" -x "$oname" -y "$tname" -t 3000)
+  [[ -z $path ]] || args+=(-p "$path")
+  if timeout 8 mergiraf "${args[@]}" 2>/dev/null; then
+    exit 0
+  fi
+fi
+
+# Preserve git's conflict markers if mergiraf is unavailable or also finds a conflict.
+cp "$tmp" "$ours"
+exit 1
