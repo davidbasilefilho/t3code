@@ -90,3 +90,28 @@ export const materializeCodexCleanHome = Effect.fn("materializeCodexCleanHome")(
     }),
   });
 });
+
+export const resolveCodexCleanStartRuntime = Effect.fn("CodexCleanHome.resolveRuntime")(function* <
+  S extends { readonly homePath?: string },
+>(input: {
+  readonly cleanStart: boolean;
+  readonly instanceId: string;
+  readonly stateDir: string;
+  readonly settings: S;
+  readonly environment: NodeJS.ProcessEnv;
+}) {
+  if (!input.cleanStart) {
+    return { settings: input.settings, environment: input.environment };
+  }
+  const path = yield* Path.Path;
+  const homePath = input.settings.homePath || path.join(yield* HostProcess.HomeDirectory, ".codex");
+  const cleanHomePath = path.join(input.stateDir, "providers", "codex", input.instanceId, "clean");
+  yield* materializeCodexCleanHome({ homePath, cleanHomePath });
+  return {
+    settings: { ...input.settings, homePath: cleanHomePath },
+    environment: {
+      ...input.environment,
+      CODEX_SQLITE_HOME: input.environment.CODEX_SQLITE_HOME?.trim() || homePath,
+    },
+  };
+});

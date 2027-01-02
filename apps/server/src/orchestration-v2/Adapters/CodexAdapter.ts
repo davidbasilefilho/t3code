@@ -123,7 +123,7 @@ import { mcpToolResultOutput } from "@t3tools/shared/toolOutput";
 import { terminalOutputPlainText } from "@t3tools/shared/terminalOutput";
 import { oauthCallbackUrl } from "@t3tools/shared/oauthCallback";
 import { isCleanStart } from "@t3tools/shared/cleanStart";
-import { materializeCodexCleanHome } from "../../provider/Drivers/CodexCleanHome.ts";
+import { resolveCodexCleanStartRuntime } from "../../provider/Drivers/CodexCleanHome.ts";
 import * as CodexClient from "effect-codex-app-server/client";
 import * as CodexErrors from "effect-codex-app-server/errors";
 import * as CodexSchema from "effect-codex-app-server/schema";
@@ -2643,25 +2643,6 @@ export const createCodexAdapter = Effect.fn("CodexAdapter.createCodexAdapter")(f
   });
 }, Effect.provide(CodexSampleUsage.layer));
 
-const codexCleanStart = Effect.fn("CodexAdapter.cleanStart")(function* (input: {
-  readonly instanceId: ProviderInstanceId;
-  readonly stateDir: string;
-  readonly settings: CodexSettings;
-  readonly environment: NodeJS.ProcessEnv;
-}) {
-  const path = yield* Path.Path;
-  const homePath = input.settings.homePath || path.join(yield* HostProcess.HomeDirectory, ".codex");
-  const cleanHomePath = path.join(input.stateDir, "providers", "codex", input.instanceId, "clean");
-  yield* materializeCodexCleanHome({ homePath, cleanHomePath });
-  return {
-    settings: { ...input.settings, homePath: cleanHomePath },
-    environment: {
-      ...input.environment,
-      CODEX_SQLITE_HOME: input.environment.CODEX_SQLITE_HOME?.trim() || homePath,
-    },
-  };
-});
-
 export interface CodexAdapterOptions {
   readonly sampleUsage: CodexSampleUsage.CodexSampleUsage["Service"];
   readonly viewedIdlePolicy?: () => ProviderAdapter.ViewedIdlePolicy;
@@ -2767,27 +2748,24 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                 ),
               );
         const cleanStart = isCleanStart(input.modelSelection);
-        const baseSettings = resolvedRuntime?.config ?? adapterOptions.settings;
-        const baseEnvironment = resolvedRuntime?.environment ?? adapterOptions.environment;
-        const { settings, environment } = cleanStart
-          ? yield* codexCleanStart({
-              instanceId: adapterOptions.instanceId,
-              stateDir: serverConfig.stateDir,
-              settings: baseSettings,
-              environment: baseEnvironment,
-            }).pipe(
-              Effect.provideService(FileSystem.FileSystem, fileSystem),
-              Effect.provideService(Path.Path, path),
-              Effect.mapError(
-                (cause) =>
-                  new ProviderAdapter.ProviderAdapterOpenSessionError({
-                    driver: CODEX_PROVIDER,
-                    providerSessionId: input.providerSessionId,
-                    cause,
-                  }),
-              ),
-            )
-          : { settings: baseSettings, environment: baseEnvironment };
+        const { settings, environment } = yield* resolveCodexCleanStartRuntime({
+          cleanStart,
+          instanceId: adapterOptions.instanceId,
+          stateDir: serverConfig.stateDir,
+          settings: resolvedRuntime?.config ?? adapterOptions.settings,
+          environment: resolvedRuntime?.environment ?? adapterOptions.environment,
+        }).pipe(
+          Effect.provideService(FileSystem.FileSystem, fileSystem),
+          Effect.provideService(Path.Path, path),
+          Effect.mapError(
+            (cause) =>
+              new ProviderAdapter.ProviderAdapterOpenSessionError({
+                driver: CODEX_PROVIDER,
+                providerSessionId: input.providerSessionId,
+                cause,
+              }),
+          ),
+        );
         const client = yield* clientFactory.open({
           instanceId: adapterOptions.instanceId,
           threadId: input.threadId,
