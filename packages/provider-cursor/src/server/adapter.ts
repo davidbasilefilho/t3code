@@ -3475,6 +3475,7 @@ export const makeCursorAdapter = Effect.fn("makeCursorAdapter")(function* (
           turnInput: ProviderAdapter.ProviderAdapterTurnInput,
           mcpServers: Record<string, McpServerConfig> | undefined,
           promptAccess: ToolAccess | undefined,
+          captain: boolean,
           interrupted: string | undefined,
         ) {
           const rawText = turnInput.message.text;
@@ -3516,6 +3517,7 @@ export const makeCursorAdapter = Effect.fn("makeCursorAdapter")(function* (
               cursorSdkModelSelection(turnInput.modelSelection, adapterOptions.getModels?.() ?? []),
             ),
             runtimePolicy: turnInput.runtimePolicy,
+            pullRequestLinking: !captain,
           });
           // Resend only on a new/compacted/rewound conversation or when the instructions change.
           // They name the turn's model, so they stay on the prompt: changing the durable rule
@@ -3687,8 +3689,10 @@ export const makeCursorAdapter = Effect.fn("makeCursorAdapter")(function* (
               const mcpServers = blocked.has(T3_MCP_SERVER)
                 ? undefined
                 : cursorMcpServers(mcpSession, isCleanStart(turnInput.modelSelection));
+              // A captain gets its own instructions and only T3's tools.
+              const captain = McpProviderSession.isCaptainSession(mcpSession);
               const access =
-                mcpServers === undefined
+                mcpServers === undefined || captain
                   ? undefined
                   : {
                       device: mcpSession?.capabilities?.has("device") === true,
@@ -3726,13 +3730,16 @@ export const makeCursorAdapter = Effect.fn("makeCursorAdapter")(function* (
                           : { ...turnInput, message: { ...turnInput.message, text: goalPrompt } },
                         mcpServers,
                         durable ? undefined : access,
+                        captain,
                         carried,
                       );
               const compacted = resume === undefined && prompt === undefined;
               // Every inline server goes only here, read again each turn: Cursor checks an agent's own
               // servers against team MCP policy on every run, even when a send replaces them.
               const turnMcpServers: Record<string, McpServerConfig> = {
-                ...(yield* resolveWorkspaceMcpServers(turnInput.runtimePolicy, environment)),
+                ...(captain
+                  ? {}
+                  : yield* resolveWorkspaceMcpServers(turnInput.runtimePolicy, environment)),
                 ...mcpServers,
               };
               for (const name of blocked) delete turnMcpServers[name];
