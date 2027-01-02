@@ -583,6 +583,8 @@ export interface ChatComposerProps {
   onForkLatest?: ForkLatest | undefined;
   /** Arms a fresh session for the next message; absent where `/clear` is unavailable. */
   onFreshSession?: (() => void) | undefined;
+  /** Makes this thread or draft a captain; absent where `/captain` is unavailable. */
+  onBecomeCaptain?: (() => unknown) | undefined;
   environmentUnavailable: {
     readonly label: string;
     readonly connection: EnvironmentConnectionPresentation;
@@ -1652,6 +1654,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     forkAvailable: props.onForkLatest !== undefined,
     secretAvailable: canStorePastedSecrets && !requiresSelections,
     freshSessionAvailable: props.onFreshSession !== undefined,
+    captainAvailable: props.onBecomeCaptain !== undefined,
     compactSlashCommandAvailable,
     slashCommandAtPromptStart,
     selectedProvider,
@@ -2816,7 +2819,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         }
         return;
       }
-      if (item.command === "clear" || item.command === "fork") {
+      if (item.command === "clear" || item.command === "fork" || item.command === "captain") {
         const clearCommand = () => {
           if (
             !composerMountedRef.current ||
@@ -2838,7 +2841,10 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
           return applied;
         };
         if (item.command === "fork") void props.onForkLatest?.(clearCommand);
-        else if (clearCommand()) props.onFreshSession?.();
+        else if (clearCommand()) {
+          if (item.command === "captain") void props.onBecomeCaptain?.();
+          else props.onFreshSession?.();
+        }
         return;
       }
       if (item.command === "side" || item.command === "btw") {
@@ -3643,6 +3649,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       incomingPendingUserInputs.length === 0 &&
       !composerDraftHasNonPromptContent(composerDraft),
     freshSession: props.onFreshSession !== undefined,
+    captain: props.onBecomeCaptain !== undefined,
   });
   // `/feedback` runs with a pending reply too, which then stays in the bar.
   const feedbackRunsLocally =
