@@ -120,6 +120,7 @@ import {
   writeVideoSize,
 } from "./TimelineUserMessageRow.logic";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+import { EditSteerButton } from "./EditSteerButton";
 
 // Drawn inside the media so dark screenshots keep an edge on the dark background.
 const MEDIA_EDGE_CLASS_NAME =
@@ -1502,37 +1503,6 @@ function UserMessageDeliveryMarker({ row }: { row: Extract<TimelineRow, { kind: 
       {label}
       {editSteer}
     </div>
-  );
-}
-
-/** Steers sent in a row share the first one's label, so each has its own button. */
-function EditSteerButton({ row }: { row: Extract<TimelineRow, { kind: "message" }> }) {
-  const { onEditSteer, editSteerBlockedReason } = use(TimelineRowCtx);
-  const gt = useGT();
-  const { message } = row;
-  if (
-    onEditSteer === undefined ||
-    row.projectedItem?.item.status !== "pending" ||
-    (message.inputIntent !== "steer" && message.inputIntent !== "promoted_queued_to_steer") ||
-    resolveUserMessagePresentation(message).attribution !== null
-  ) {
-    return null;
-  }
-  return (
-    <SharedTooltipTrigger
-      render={<span className="flex shrink-0" />}
-      label={editSteerBlockedReason ?? gt`Edit in the composer`}
-    >
-      <Button
-        size="icon-xs"
-        variant="ghost-muted"
-        aria-label={gt`Edit in the composer`}
-        disabled={editSteerBlockedReason !== null}
-        onClick={() => onEditSteer(message.id)}
-      >
-        <PencilIcon />
-      </Button>
-    </SharedTooltipTrigger>
   );
 }
 
